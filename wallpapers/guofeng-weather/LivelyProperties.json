@@ -1,0 +1,54 @@
+{
+  "city": {
+    "type": "textbox",
+    "value": "长沙",
+    "text": "实时天气城市（中文或拼音，如 长沙/北京/杭州）"
+  },
+  "weatherMode": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "天气模式（默认自动同步实时天气）",
+    "items": [
+      "自动同步实时天气 · Auto Live",
+      "清风朗月 · 晴朗 Clear",
+      "江南烟雨 · 细雨 Rain",
+      "踏雪寒亭 · 飞雪 Snow",
+      "惊蛰雷雨 · 雷暴 Storm",
+      "云海仙雾 · 雾霭 Fog"
+    ]
+  },
+  "timeMode": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "昼夜光影（默认跟随系统时间）",
+    "items": [
+      "自动跟随系统昼夜 · Auto",
+      "墨夜灯火 · Night",
+      "落霞孤鹜 · Sunset",
+      "青绿晨曦 · Day"
+    ]
+  },
+  "realMoonPhase": {
+    "type": "checkbox",
+    "value": true,
+    "text": "同步真实天文月相（关闭则常显满月）"
+  },
+  "showSolarTerm": {
+    "type": "checkbox",
+    "value": true,
+    "text": "落款显示二十四节气（如 大雪 / 冬至）"
+  },
+  "showHud": {
+    "type": "checkbox",
+    "value": true,
+    "text": "显示右下角极简国风天气印章"
+  },
+  "parallax": {
+    "type": "slider",
+    "min": 0,
+    "max": 180,
+    "step": 10,
+    "value": 100,
+    "text": "鼠标视差强度 (%)"
+  }
+}

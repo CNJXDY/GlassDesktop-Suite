@@ -1,0 +1,36 @@
+{
+  "theme": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "配色方案",
+    "items": [
+      "赛博双色 · Cyber Prism（冰蓝+绯红）",
+      "炽焰黑曜 · Molten Obsidian（熔金+赤焰）",
+      "极寒电弧 · Arctic Plasma（电蓝+深紫）"
+    ]
+  },
+  "speed": {
+    "type": "slider",
+    "min": 20,
+    "max": 250,
+    "step": 10,
+    "value": 100,
+    "text": "能量环与海浪速度 (%)"
+  },
+  "exposure": {
+    "type": "slider",
+    "min": 60,
+    "max": 160,
+    "step": 5,
+    "value": 110,
+    "text": "辉光亮度 (%)"
+  },
+  "parallax": {
+    "type": "slider",
+    "min": 0,
+    "max": 180,
+    "step": 10,
+    "value": 100,
+    "text": "鼠标视差强度 (%)"
+  }
+}

@@ -1,0 +1,2030 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1.0" />
+<title>烟雨青山 · 国风实时天气画卷</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #040912;
+    user-select: none;
+  }
+  canvas {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    display: block;
+  }
+  #gl { z-index: 1; }
+  #art { z-index: 2; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="art"></canvas>
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. Live Weather Engine (Open-Meteo CORS-free, Zero API Key, Built-in CN DB)
+  // =========================================================================
+  const CN_CITIES = {
+    '长沙': [28.2282, 112.9388], '长沙市': [28.2282, 112.9388], 'changsha': [28.2282, 112.9388],
+    '北京': [39.9042, 116.4074], '北京市': [39.9042, 116.4074], 'beijing': [39.9042, 116.4074],
+    '上海': [31.2304, 121.4737], '上海市': [31.2304, 121.4737], 'shanghai': [31.2304, 121.4737],
+    '广州': [23.1291, 113.2644], '广州市': [23.1291, 113.2644], 'guangzhou': [23.1291, 113.2644],
+    '深圳': [22.5431, 114.0579], '深圳市': [22.5431, 114.0579], 'shenzhen': [22.5431, 114.0579],
+    '杭州': [30.2741, 120.1551], '杭州市': [30.2741, 120.1551], 'hangzhou': [30.2741, 120.1551],
+    '南京': [32.0603, 118.7969], '南京市': [32.0603, 118.7969], 'nanjing': [32.0603, 118.7969],
+    '武汉': [30.5928, 114.3055], '武汉市': [30.5928, 114.3055], 'wuhan': [30.5928, 114.3055],
+    '成都': [30.5728, 104.0668], '成都市': [30.5728, 104.0668], 'chengdu': [30.5728, 104.0668],
+    '重庆': [29.5630, 106.5516], '重庆市': [29.5630, 106.5516], 'chongqing': [29.5630, 106.5516],
+    '西安': [34.3416, 108.9398], '西安市': [34.3416, 108.9398], 'xian': [34.3416, 108.9398],
+    '苏州': [31.2989, 120.5853], '苏州市': [31.2989, 120.5853], 'suzhou': [31.2989, 120.5853],
+    '天津': [39.3434, 117.3616], '天津市': [39.3434, 117.3616], 'tianjin': [39.3434, 117.3616],
+    '郑州': [34.7466, 113.6253], '青岛': [36.0671, 120.3826], '大连': [38.9140, 121.6147],
+    '厦门': [24.4798, 118.0894], '福州': [26.0745, 119.2965], '合肥': [31.8206, 117.2272],
+    '南昌': [28.6820, 115.8579], '昆明': [25.0389, 102.7183], '贵阳': [26.6470, 106.6302],
+    '南宁': [22.8170, 108.3665], '哈尔滨': [45.8038, 126.5349], '沈阳': [41.8057, 123.4315],
+    '长春': [43.8171, 125.3235], '济南': [36.6512, 117.1201], '石家庄': [38.0428, 114.5149],
+    '太原': [37.8706, 112.5489], '兰州': [36.0611, 103.8343], '海口': [20.0440, 110.1999],
+    '三亚': [18.2528, 109.5119], '乌鲁木齐': [43.8256, 87.6168], '拉萨': [29.6500, 91.1000],
+    '株洲': [27.8274, 113.1338], '湘潭': [27.8297, 112.9440], '岳阳': [29.3571, 113.1289],
+    '衡阳': [26.8938, 112.5719], '常德': [29.0317, 111.6985], '张家界': [29.1171, 110.4792],
+    '桂林': [25.2736, 110.2900], '香港': [22.3193, 114.1694], '台北': [25.0330, 121.5654]
+  };
+
+  const CACHE_KEY = 'guofeng_weather_cache_v3';
+
+  const config = {
+    city: '长沙',
+    weatherMode: 0, // 0: Auto, 1: Clear, 2: Rain, 3: Snow, 4: Storm, 5: Fog
+    timeMode: 0,    // 0: Auto, 1: Night, 2: Sunset, 3: Day
+    realMoonPhase: true,
+    showSolarTerm: true,
+    showHud: true,
+    parallax: 1.0
+  };
+
+  const liveWeather = {
+    cityLabel: '长沙',
+    lat: 28.2282,
+    lon: 112.9388,
+    temp: 1.0,
+    wmo: 1,
+    windKmh: 7.0,
+    cloudPct: 22,
+    type: 'clear',
+    poeticLabel: '清风朗月',
+    sealChar: '晴',
+    loaded: false
+  };
+
+  // Instant restore from localStorage to prevent any startup flash before API replies
+  try {
+    const raw = localStorage.getItem(CACHE_KEY);
+    if (raw) {
+      const saved = JSON.parse(raw);
+      if (saved && saved.cityLabel && typeof saved.temp === 'number') {
+        Object.assign(liveWeather, saved);
+        liveWeather.loaded = true;
+      }
+    }
+  } catch (_) {}
+
+  const env = {
+    rain: 0.0, snow: 0.0, fog: 0.16, cloud: 0.25, storm: 0.0, wind: 0.28,
+    night: 1.0, sunset: 0.0, day: 0.0, lightning: 0.0
+  };
+
+  // Accurate 24 Chinese Solar Terms (二十四节气) lookup for 21st century (2000-2099)
+  function getCurrentSolarTerm(date) {
+    const terms = [
+      '小寒','大寒','立春','雨水','惊蛰','春分',
+      '清明','谷雨','立夏','小满','芒种','夏至',
+      '小暑','大暑','立秋','处暑','白露','秋分',
+      '寒露','霜降','立冬','小雪','大雪','冬至'
+    ];
+    // Standard 21st-century solar-term C-constants (month index 0..11, 2 terms/month)
+    const C21 = [
+      5.4055, 20.12, 3.87, 18.73, 5.63, 20.646,
+      4.81, 20.1, 5.52, 21.04, 5.678, 21.37,
+      7.108, 22.83, 7.5, 23.13, 7.646, 23.042,
+      8.318, 23.438, 7.438, 22.36, 7.18, 21.94
+    ];
+    const y = date.getFullYear() % 100;
+    const leap = Math.floor((y - 1) / 4);
+    const m = date.getMonth(); // 0..11
+    const d = date.getDate();
+    const idx1 = m * 2;
+    const idx2 = m * 2 + 1;
+    const day1 = Math.floor(y * 0.2422 + C21[idx1]) - Math.floor(y / 4) + (idx1 < 4 && (date.getFullYear() % 4 === 0) ? 1 : 0);
+    const day2 = Math.floor(y * 0.2422 + C21[idx2]) - Math.floor(y / 4) + (idx2 < 4 && (date.getFullYear() % 4 === 0) ? 1 : 0);
+    if (d >= day2) return terms[idx2];
+    if (d >= day1) return terms[idx1];
+    return terms[(idx1 + 23) % 24];
+  }
+
+  // Real astronomical lunar phase (0 = New Moon, 0.25 = First Quarter, 0.5 = Full Moon, 0.75 = Last Quarter)
+  function getLunarPhase() {
+    if (!config.realMoonPhase) return 0.5;
+    const knownNewMoonUtc = Date.UTC(2000, 0, 6, 18, 14, 0);
+    const synodicDays = 29.53058867;
+    const days = (Date.now() - knownNewMoonUtc) / 86400000.0;
+    const cyc = (days / synodicDays) % 1.0;
+    return cyc < 0 ? cyc + 1.0 : cyc;
+  }
+
+  function classifyWmo(code) {
+    if (code >= 95) return { type: 'storm', label: '惊蛰雷雨', seal: '雷' };
+    if ((code >= 71 && code <= 77) || code === 85 || code === 86) return { type: 'snow', label: '踏雪寒亭', seal: '雪' };
+    if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
+      const heavy = (code === 65 || code === 82);
+      const light = (code === 51 || code === 53 || code === 61 || code === 80);
+      return { type: 'rain', label: heavy ? '骤雨倾盆' : (light ? '江南细雨' : '烟雨朦胧'), seal: '雨' };
+    }
+    if (code === 45 || code === 48) return { type: 'fog', label: '云海仙雾', seal: '雾' };
+    if (code === 2 || code === 3) return { type: 'cloudy', label: code === 3 ? '暮云低垂' : '云卷云舒', seal: '云' };
+    return { type: 'clear', label: '清风朗月', seal: '晴' };
+  }
+
+  function getActiveWeatherState() {
+    if (config.weatherMode === 1) return { type: 'clear', label: '清风朗月', seal: '晴', rain: 0.0, snow: 0.0, fog: 0.14, cloud: 0.20, storm: 0.0, wind: 0.24 };
+    if (config.weatherMode === 2) return { type: 'rain', label: '江南烟雨', seal: '雨', rain: 0.82, snow: 0.0, fog: 0.44, cloud: 0.88, storm: 0.0, wind: 0.50 };
+    if (config.weatherMode === 3) return { type: 'snow', label: '踏雪寒亭', seal: '雪', rain: 0.0, snow: 0.92, fog: 0.36, cloud: 0.72, storm: 0.0, wind: 0.38 };
+    if (config.weatherMode === 4) return { type: 'storm', label: '惊蛰雷雨', seal: '雷', rain: 1.0, snow: 0.0, fog: 0.55, cloud: 1.0, storm: 1.0, wind: 0.92 };
+    if (config.weatherMode === 5) return { type: 'fog', label: '云海仙雾', seal: '雾', rain: 0.0, snow: 0.0, fog: 0.88, cloud: 0.82, storm: 0.0, wind: 0.22 };
+
+    const t = liveWeather.type;
+    const windN = Math.max(0.16, Math.min(1.0, liveWeather.windKmh / 28.0));
+    const cldN = Math.max(0.14, Math.min(1.0, liveWeather.cloudPct / 100.0));
+    if (t === 'storm') return { type: t, label: liveWeather.poeticLabel, seal: '雷', rain: 1.0, snow: 0.0, fog: 0.52, cloud: 1.0, storm: 1.0, wind: Math.max(0.75, windN) };
+    if (t === 'snow') return { type: t, label: liveWeather.poeticLabel, seal: '雪', rain: 0.0, snow: 0.90, fog: 0.36, cloud: Math.max(0.62, cldN), storm: 0.0, wind: windN };
+    if (t === 'rain') return { type: t, label: liveWeather.poeticLabel, seal: '雨', rain: 0.78, snow: 0.0, fog: 0.44, cloud: Math.max(0.80, cldN), storm: 0.0, wind: windN };
+    if (t === 'fog') return { type: t, label: liveWeather.poeticLabel, seal: '雾', rain: 0.0, snow: 0.0, fog: 0.86, cloud: Math.max(0.74, cldN), storm: 0.0, wind: windN * 0.7 };
+    if (t === 'cloudy') return { type: t, label: liveWeather.poeticLabel, seal: '云', rain: 0.0, snow: 0.0, fog: 0.40, cloud: Math.max(0.64, cldN), storm: 0.0, wind: windN };
+    return { type: 'clear', label: liveWeather.poeticLabel, seal: '晴', rain: 0.0, snow: 0.0, fog: 0.14, cloud: Math.min(0.28, cldN), storm: 0.0, wind: windN };
+  }
+
+  function getActiveTimeWeights() {
+    if (config.timeMode === 1) return { night: 1.0, sunset: 0.0, day: 0.0 };
+    if (config.timeMode === 2) return { night: 0.0, sunset: 1.0, day: 0.0 };
+    if (config.timeMode === 3) return { night: 0.0, sunset: 0.0, day: 1.0 };
+
+    const now = new Date();
+    const h = now.getHours() + now.getMinutes() / 60.0;
+    let night = 0, sunset = 0, day = 0;
+    if (h < 5.5 || h >= 19.2) {
+      night = 1.0;
+    } else if (h < 7.5) {
+      const k = (h - 5.5) / 2.0;
+      night = 1.0 - k; sunset = Math.sin(k * Math.PI) * 0.65; day = k * 0.85;
+    } else if (h < 16.5) {
+      day = 1.0;
+    } else if (h < 18.2) {
+      const k = (h - 16.5) / 1.7;
+      day = 1.0 - k; sunset = k;
+    } else {
+      const k = (h - 18.2) / 1.0;
+      sunset = 1.0 - k; night = k;
+    }
+    const sum = Math.max(0.001, night + sunset + day);
+    return { night: night / sum, sunset: sunset / sum, day: day / sum };
+  }
+
+  async function resolveCityAndFetch() {
+    let q = (config.city || '长沙').trim();
+    if (!q || q.toLowerCase() === 'auto') q = '长沙';
+    const key = q.toLowerCase();
+    const shortName = q.replace(/市$/, '');
+
+    if (CN_CITIES[q] || CN_CITIES[key] || CN_CITIES[shortName]) {
+      const coords = CN_CITIES[q] || CN_CITIES[key] || CN_CITIES[shortName];
+      liveWeather.lat = coords[0];
+      liveWeather.lon = coords[1];
+      liveWeather.cityLabel = shortName;
+    } else {
+      try {
+        const gRes = await fetch(
+          'https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(q) + '&count=5&language=zh'
+        );
+        if (gRes.ok) {
+          const gData = await gRes.json();
+          if (gData.results && gData.results.length > 0) {
+            gData.results.sort((a, b) => (b.population || 0) - (a.population || 0));
+            const best = gData.results[0];
+            liveWeather.lat = best.latitude;
+            liveWeather.lon = best.longitude;
+            liveWeather.cityLabel = (best.name || shortName).replace(/市$/, '');
+          }
+        }
+      } catch (_) {}
+    }
+
+    try {
+      const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + liveWeather.lat +
+        '&longitude=' + liveWeather.lon +
+        '&current=temperature_2m,weather_code,wind_speed_10m,is_day,cloud_cover,precipitation&timezone=auto';
+      const wRes = await fetch(url);
+      if (wRes.ok) {
+        const data = await wRes.json();
+        const cur = data.current;
+        if (cur) {
+          liveWeather.temp = Number(cur.temperature_2m);
+          liveWeather.wmo = Number(cur.weather_code);
+          liveWeather.windKmh = Number(cur.wind_speed_10m || 8);
+          liveWeather.cloudPct = Number(cur.cloud_cover || 30);
+          const c = classifyWmo(liveWeather.wmo);
+          liveWeather.type = c.type;
+          liveWeather.poeticLabel = c.label;
+          liveWeather.sealChar = c.seal;
+          liveWeather.loaded = true;
+          try { localStorage.setItem(CACHE_KEY, JSON.stringify(liveWeather)); } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+
+  const params = new URLSearchParams(window.location.search);
+  const wParam = params.get('weather');
+  if (wParam === 'clear') config.weatherMode = 1;
+  else if (wParam === 'rain') config.weatherMode = 2;
+  else if (wParam === 'snow') config.weatherMode = 3;
+  else if (wParam === 'storm') config.weatherMode = 4;
+  else if (wParam === 'fog') config.weatherMode = 5;
+
+  const tParam = params.get('time');
+  if (tParam === 'night') config.timeMode = 1;
+  else if (tParam === 'sunset') config.timeMode = 2;
+  else if (tParam === 'day') config.timeMode = 3;
+  if (params.has('moon')) config.realMoonPhase = params.get('moon') !== 'full';
+  if (params.has('hud')) config.showHud = params.get('hud') !== '0';
+  const simOffset = params.has('t') ? Number(params.get('t')) : 0.0;
+
+  (() => {
+    const aw = getActiveWeatherState();
+    const at = getActiveTimeWeights();
+    env.rain = aw.rain; env.snow = aw.snow; env.fog = aw.fog;
+    env.cloud = aw.cloud; env.storm = aw.storm; env.wind = aw.wind;
+    env.night = at.night; env.sunset = at.sunset; env.day = at.day;
+  })();
+
+  window.livelyPropertyListener = function(name, val) {
+    if (name === 'city') {
+      const s = String(val || '').trim();
+      if (s && s !== config.city) {
+        config.city = s;
+        resolveCityAndFetch();
+      }
+    } else if (name === 'weatherMode') {
+      config.weatherMode = Math.max(0, Math.min(5, Number(val) | 0));
+    } else if (name === 'timeMode') {
+      config.timeMode = Math.max(0, Math.min(3, Number(val) | 0));
+    } else if (name === 'realMoonPhase') {
+      config.realMoonPhase = Boolean(val);
+    } else if (name === 'showSolarTerm') {
+      config.showSolarTerm = Boolean(val);
+    } else if (name === 'showHud') {
+      config.showHud = Boolean(val);
+    } else if (name === 'parallax') {
+      config.parallax = Math.max(0.0, Math.min(1.8, Number(val) / 100.0));
+    }
+  };
+
+  if (!wParam) {
+    resolveCityAndFetch();
+    setInterval(resolveCityAndFetch, 15 * 60 * 1000);
+  }
+
+  // Interactive world pools: lake ripples, wishing shooting stars, Kongming sky lanterns, plum petals!
+  const clickRipples = [];
+  const clickMeteors = [];
+  const skyLanterns  = [];
+  const clickPetals  = [];
+  let pavClickGlow = 0.0;
+  let lastMoveRippleMs = 0;
+  let rawMouseNx = 0.5, rawMouseNy = 0.5;
+
+  function spawnLakeRipple(nx, ny, strength) {
+    if (clickRipples.length > 22) clickRipples.shift();
+    clickRipples.push({
+      x: nx, y: ny, age: 0, maxAge: 2.1 + strength * 0.8,
+      maxR: (0.042 + strength * 0.045), strength: strength
+    });
+  }
+
+  function spawnSkyLantern(nx, ny) {
+    if (skyLanterns.length >= 6) skyLanterns.shift();
+    skyLanterns.push({
+      x: nx, y: ny,
+      vx: (Math.random() - 0.5) * 0.008,
+      vy: -(0.022 + Math.random() * 0.012),
+      scale: 0.85 + Math.random() * 0.35,
+      phase: Math.random() * Math.PI * 2,
+      age: 0, maxAge: 22.0
+    });
+  }
+
+  function spawnWishingMeteor(nx, ny) {
+    if (clickMeteors.length >= 6) clickMeteors.shift();
+    const goLeft = nx > 0.35 ? -1 : 1;
+    clickMeteors.push({
+      x: nx, y: ny,
+      vx: goLeft * (0.24 + Math.random() * 0.12),
+      vy: 0.08 + Math.random() * 0.07,
+      len: 0.085 + Math.random() * 0.045,
+      life: 1.0
+    });
+  }
+
+  function spawnPlumPetals(nx, ny, count) {
+    for (let i = 0; i < count; i++) {
+      if (clickPetals.length >= 48) clickPetals.shift();
+      clickPetals.push({
+        x: nx + (Math.random() - 0.5) * 0.05,
+        y: ny + (Math.random() - 0.5) * 0.04,
+        vx: -(0.018 + Math.random() * 0.032),
+        vy: 0.026 + Math.random() * 0.035,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 3.2,
+        size: 3.2 + Math.random() * 2.8,
+        phase: Math.random() * Math.PI * 2,
+        age: 0, maxAge: 6.5 + Math.random() * 3.0
+      });
+    }
+  }
+
+  let mouseX = 0.0, mouseY = 0.0, targetX = 0.0, targetY = 0.0;
+  window.addEventListener('mousemove', (e) => {
+    const nx = e.clientX / Math.max(1, window.innerWidth);
+    const ny = e.clientY / Math.max(1, window.innerHeight);
+    rawMouseNx = nx; rawMouseNy = ny;
+    targetX = (nx - 0.5) * 2.0;
+    targetY = (ny - 0.5) * 2.0;
+    const nowMs = performance.now();
+    if (ny > 0.655 && nowMs - lastMoveRippleMs > 170) {
+      lastMoveRippleMs = nowMs;
+      spawnLakeRipple(nx, ny, 0.45);
+    }
+    for (let i = 0; i < FIREFLY_COUNT; i++) {
+      const f = fireflies[i];
+      const dx = f.x - nx, dy = f.y - ny;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < 0.008 && d2 > 1e-6) {
+        const d = Math.sqrt(d2);
+        f.vx += (dx / d) * 0.004;
+        f.vy += (dy / d) * 0.003;
+      }
+    }
+  }, { passive: true });
+
+  window.addEventListener('mousedown', (e) => {
+    const nx = e.clientX / Math.max(1, window.innerWidth);
+    const ny = e.clientY / Math.max(1, window.innerHeight);
+    if (ny >= 0.64) {
+      // 1. Click lake -> 3-ring shimmering water ripple
+      spawnLakeRipple(nx, ny, 1.0);
+    } else if (nx >= 0.71 && nx <= 0.90 && ny >= 0.35 && ny <= 0.62) {
+      // 2. Click cliff pavilion -> warm lantern flare + launch glowing Kongming sky lantern (孔明灯)!
+      pavClickGlow = 1.0;
+      spawnSkyLantern(0.805 + (Math.random() - 0.5) * 0.03, 0.44);
+    } else if (nx > 0.72 && ny < 0.35) {
+      // 3. Click plum branch -> shower of crimson plum blossoms (落英缤纷)
+      spawnPlumPetals(nx, ny, 11);
+    } else if (ny < 0.58) {
+      // 4. Click sky -> wishing shooting star at night, or gentle petals in daytime/sunset!
+      if (env.night > 0.45) spawnWishingMeteor(nx, ny);
+      else spawnPlumPetals(nx, ny, 9);
+    }
+    // Scatter nearby fireflies organically
+    for (let i = 0; i < FIREFLY_COUNT; i++) {
+      const f = fireflies[i];
+      const dx = f.x - nx, dy = f.y - ny;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < 0.035 && d2 > 1e-6) {
+        const d = Math.sqrt(d2);
+        f.vx += (dx / d) * 0.025;
+        f.vy += (dy / d) * 0.018;
+      }
+    }
+  }, { passive: true });
+
+  // =========================================================================
+  // 2. Layer 1: WebGL GLSL Master Ink-Wash Shan-Shui Mountains, Waterfall, Moon & Lake
+  // =========================================================================
+  const glCanvas = document.getElementById('gl');
+  const gl = glCanvas.getContext('webgl', {
+    alpha: false, antialias: false, depth: false, stencil: false,
+    powerPreference: 'high-performance', preserveDrawingBuffer: false
+  });
+
+  const vsSrc = `
+    attribute vec2 aPos;
+    varying vec2 vUv;
+    void main() {
+      vUv = aPos * 0.5 + 0.5;
+      gl_Position = vec4(aPos, 0.0, 1.0);
+    }
+  `;
+
+  const fsSrc = `
+    precision highp float;
+    varying vec2 vUv;
+    uniform vec2 uRes;
+    uniform float uTime;
+    uniform vec2 uMouse;
+    uniform float uRain;
+    uniform float uSnow;
+    uniform float uFog;
+    uniform float uCloud;
+    uniform float uStorm;
+    uniform float uWind;
+    uniform vec3 uTimeW;     // (night, sunset, day)
+    uniform float uLightning;
+    uniform float uMoonPhase; // 0..1 (0.5 = Full Moon)
+
+    #define PI 3.14159265359
+
+    float hash12(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
+    float noise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x),
+        mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x),
+        f.y
+      );
+    }
+
+    float fbm(vec2 p) {
+      float v = 0.0;
+      float a = 0.5;
+      mat2 m = mat2(0.80, 0.60, -0.60, 0.80);
+      for (int i = 0; i < 4; i++) {
+        v += a * noise(p);
+        p = m * p * 2.02 + vec2(11.3, 5.7);
+        a *= 0.5;
+      }
+      return v;
+    }
+
+    float shanShuiPeak(float x, float seed) {
+      float h = 0.0;
+      float a = 0.54;
+      float f = 1.0;
+      for (int i = 0; i < 4; i++) {
+        float n = 1.0 - abs(noise(vec2(x * f + seed, seed * 0.43 + float(i) * 3.1)) * 2.0 - 1.0);
+        h += pow(n, 2.25) * a;
+        f *= 2.18;
+        a *= 0.46;
+      }
+      return h;
+    }
+
+    float evalRidge(float px, float fi) {
+      float depth = fi / 3.0;
+      float scale = mix(1.85, 3.05, depth);
+      float seed = 4.3 + fi * 11.7;
+      // Sculpt open serene basin under center GlassClock (x=0.35..0.65) & upper-left Moon (x=0.21),
+      // framed by dramatic towering peaks on far-left (x=0.08) and mid-right (x=0.68)!
+      float clockBasin = 1.0 - 0.30 * exp(-pow((px - 0.47) * 3.8, 2.0));
+      float leftTower  = 1.0 + 0.58 * exp(-pow((px - 0.08) * 4.8, 2.0));
+      float rightPeak  = 1.0 + 0.40 * exp(-pow((px - 0.68) * 4.4, 2.0));
+      float baseH = mix(0.22, 0.045, depth);
+      float ampH  = mix(0.35, 0.21, depth);
+      return baseH + shanShuiPeak(px * scale, seed) * ampH * clockBasin * mix(leftTower, rightPeak, mod(fi, 2.0));
+    }
+
+    vec3 renderUpperWorld(vec2 uv, float aspect, float t, bool isRefl) {
+      float y = uv.y;
+      float skyAspect = aspect / 0.65;
+      float nW = uTimeW.x, sW = uTimeW.y, dW = uTimeW.z;
+
+      // 1. Deep Atmospheric Sky (refined velvet ink top so white GlassClock & DynamicIsland shine!)
+      vec3 topNight  = vec3(0.007, 0.016, 0.042);
+      vec3 horNight  = vec3(0.048, 0.104, 0.165);
+
+      vec3 topSunset = vec3(0.032, 0.032, 0.082);
+      vec3 midSunset = vec3(0.275, 0.122, 0.152);
+      vec3 horSunset = vec3(0.860, 0.430, 0.185);
+
+      vec3 topDay    = vec3(0.050, 0.118, 0.170);
+      vec3 horDay    = vec3(0.315, 0.460, 0.490);
+
+      vec3 skyNight  = mix(horNight, topNight, pow(clamp(y, 0.0, 1.0), 0.54));
+      vec3 skySunset = mix(horSunset, mix(midSunset, topSunset, smoothstep(0.22, 0.92, y)), smoothstep(0.0, 0.48, y));
+      vec3 skyDay    = mix(horDay, topDay, pow(clamp(y, 0.0, 1.0), 0.50));
+
+      vec3 col = skyNight * nW + skySunset * sW + skyDay * dW;
+
+      vec3 rainTint = mix(vec3(0.024, 0.056, 0.086), vec3(0.12, 0.20, 0.24), dW * 0.72 + sW * 0.25);
+      vec3 snowTint = mix(vec3(0.032, 0.062, 0.108), vec3(0.19, 0.27, 0.33), dW * 0.68 + sW * 0.2);
+      col = mix(col, rainTint, uRain * 0.54 + uStorm * 0.24);
+      col = mix(col, snowTint, uSnow * 0.40);
+
+      // Subtle diagonal Milky Way starlight veil (天河微光) + twinkling starfield on clear nights
+      float clearNight = nW * (1.0 - uCloud * 0.80) * (1.0 - uRain * 0.90) * (1.0 - uSnow * 0.65);
+      if (clearNight > 0.02 && y > 0.14 && !isRefl) {
+        vec2 mwUv = vec2((uv.x - 0.35) * skyAspect, y - 0.55);
+        float diag = mwUv.y - mwUv.x * 0.48;
+        float mwBand = exp(-diag * diag * 12.0) * smoothstep(0.14, 0.48, y);
+        float mwDust = fbm(mwUv * 4.5 + vec2(2.3, 1.1));
+        col += vec3(0.10, 0.17, 0.28) * mwBand * mwDust * clearNight * 0.42;
+
+        for (int sl = 0; sl < 2; sl++) {
+          float fsl = float(sl);
+          vec2 suv = vec2(uv.x * skyAspect, y) * mix(26.0, 44.0, fsl);
+          vec2 sid = floor(suv);
+          vec2 sf = fract(suv) - 0.5;
+          float r = hash12(sid + fsl * 53.7);
+          if (r > mix(0.964, 0.976, fsl)) {
+            vec2 off = (vec2(hash12(sid + 13.7), hash12(sid + 41.2)) - 0.5) * 0.65;
+            float d = length(sf - off);
+            float tw = 0.52 + 0.48 * sin(t * (1.6 + r * 3.8) + r * 50.0);
+            vec3 sCol = mix(vec3(0.80, 0.91, 1.0), vec3(1.0, 0.90, 0.78), fract(r * 19.7));
+            col += sCol * smoothstep(mix(0.068, 0.052, fsl), 0.0, d) * tw * clearNight * smoothstep(0.14, 0.48, y) * mix(0.90, 0.48, fsl);
+          }
+        }
+      }
+
+      // 2. Perfectly Circular Celestial Disc positioned cleanly at x=0.215 (100% clear of center GlassClock!)
+      vec2 celPos = vec2(0.215 + uMouse.x * 0.008, mix(0.71, 0.52, sW) - uMouse.y * 0.008);
+      vec2 dc = vec2((uv.x - celPos.x) * skyAspect, uv.y - celPos.y);
+      float rCel = length(dc);
+      float celVis = clamp(1.0 - uStorm * 0.80 - uRain * 0.42 - uFog * 0.35, 0.18, 1.0);
+
+      vec3 moonCol = vec3(0.95, 0.97, 1.00);
+      vec3 sunCol  = vec3(1.00, 0.70, 0.36);
+      vec3 daySun  = vec3(0.98, 0.95, 0.85);
+      vec3 celColor = moonCol * nW + sunCol * sW + daySun * dW;
+
+      float discR = mix(0.076, 0.094, sW);
+      float disc = smoothstep(discR + 0.0035, discR - 0.0025, rCel);
+      // Authentic ink lunar craters + physically accurate additive astronomical phase (unlit side blends naturally into night sky!)
+      float mare = 1.0 - fbm(dc * 22.0 + vec2(3.1, 1.7)) * 0.26 * nW;
+      float moonLit = 1.0;
+      if (nW > 0.1 && disc > 0.001) {
+        vec2 mxy = clamp(dc / discR, -1.0, 1.0);
+        float mz = sqrt(max(0.0, 1.0 - dot(mxy, mxy)));
+        vec3 mN = vec3(mxy.x, mxy.y, mz);
+        float phi = uMoonPhase * 2.0 * PI;
+        vec3 sunDir = normalize(vec3(sin(phi), 0.12, -cos(phi)));
+        moonLit = smoothstep(-0.08, 0.18, dot(mN, sunDir));
+      }
+
+      // Halo scales gently with moon illumination
+      float haloScale = mix(1.0, 0.50 + 0.50 * abs(sin(uMoonPhase * PI)), nW);
+      float halo1 = exp(-rCel * 5.2) * (0.42 + sW * 0.28) * haloScale;
+      float halo2 = exp(-rCel * 1.80) * (0.13 + sW * 0.16) * haloScale;
+      col += celColor * (halo1 + halo2) * celVis;
+      // Blend only the lit lunar face (plus subtle 0.04 earthshine) so shadowed side NEVER looks like a dark cutout!
+      vec3 celFace = celColor * mare * (1.05 + sW * 0.22);
+      float faceAlpha = disc * celVis * (1.0 - uCloud * 0.26) * mix(1.0, moonLit, nW);
+      col = mix(col, max(col, celFace), faceAlpha);
+      col += celColor * 0.035 * disc * nW * celVis * (1.0 - moonLit);
+
+      // 3. Flowing Volumetric Chinese Ink Clouds
+      float cloudSpeed = 0.010 + uWind * 0.022;
+      vec2 cuv = vec2(uv.x * skyAspect * 0.85 - t * cloudSpeed + uMouse.x * 0.018, y * 2.5);
+      float c1 = fbm(cuv * 1.3 + vec2(0.0, fbm(cuv * 0.65) * 0.55));
+      float c2 = fbm(cuv * 2.3 - vec2(t * cloudSpeed * 0.55, 3.2));
+      float cMask = smoothstep(0.75 - uCloud * 0.44, 0.95 - uCloud * 0.25, c1 * 0.65 + c2 * 0.35);
+      cMask *= smoothstep(0.04, 0.26, y) * smoothstep(1.04, 0.42, y);
+
+      vec3 cldLit  = vec3(0.21, 0.33, 0.45) * nW + vec3(0.92, 0.52, 0.30) * sW + vec3(0.58, 0.72, 0.76) * dW;
+      vec3 cldDark = vec3(0.020, 0.040, 0.072) * nW + vec3(0.11, 0.08, 0.13) * sW + vec3(0.14, 0.22, 0.27) * dW;
+      cldDark = mix(cldDark, vec3(0.018, 0.028, 0.045), uStorm * 0.75 + uRain * 0.35);
+      float backLit = exp(-rCel * 2.4) * celVis * haloScale;
+      vec3 cldCol = mix(cldDark, cldLit, clamp(c2 * 0.58 + backLit * 0.90, 0.0, 1.0));
+      cldCol += vec3(0.65, 0.82, 1.0) * uLightning * 0.85 * c2;
+      col = mix(col, cldCol, cMask * (0.30 + uCloud * 0.54));
+
+      // Distant lightning cloud illumination
+      col += vec3(0.42, 0.60, 0.92) * uLightning * exp(-abs(uv.x - 0.46) * 2.2) * smoothstep(0.0, 0.55, y) * 0.68;
+
+      // 4. Four-Layer Master 青绿山水 Ink-Wash Mountains (Directional Rim Light + 皴法 Strata + Distant Waterfall!)
+      vec3 mistCol = vec3(0.080, 0.160, 0.228) * nW + vec3(0.68, 0.38, 0.25) * sW + vec3(0.44, 0.58, 0.61) * dW;
+      mistCol = mix(mistCol, vec3(0.125, 0.205, 0.255), uRain * 0.50 + uStorm * 0.30);
+      mistCol = mix(mistCol, vec3(0.32, 0.42, 0.52), uSnow * 0.42);
+      mistCol += vec3(0.38, 0.52, 0.78) * uLightning * 0.55;
+
+      for (int i = 0; i < 4; i++) {
+        float fi = float(i);
+        float depth = fi / 3.0;
+        float px = uv.x + uMouse.x * (0.008 + fi * 0.009);
+        float ridge = evalRidge(px, fi);
+
+        if (y < ridge + 0.006) {
+          float mMask = smoothstep(ridge + 0.0022, ridge - 0.0022, y);
+          float distDown = clamp((ridge - y) / 0.26, 0.0, 1.0);
+
+          // Smooth continuous directional lighting toward moon/sun (zero vertical seam!)
+          float ridgeL = evalRidge(px - 0.004, fi);
+          float ridgeR = evalRidge(px + 0.004, fi);
+          float slope = (ridgeR - ridgeL) * 120.0;
+          float toCelDir = clamp((celPos.x - px) * 3.8, -1.0, 1.0);
+          float litSide = clamp(0.48 + slope * (-toCelDir) * 0.62, 0.08, 1.0);
+
+          // Rich Song-dynasty mineral blue-green (石青/石绿) at crests dissolving into misty cloud sea
+          vec3 crestNight = mix(vec3(0.048, 0.106, 0.162), vec3(0.009, 0.020, 0.040), depth);
+          vec3 crestSun   = mix(vec3(0.195, 0.102, 0.142), vec3(0.040, 0.024, 0.046), depth);
+          vec3 crestDay   = mix(vec3(0.080, 0.222, 0.242), vec3(0.020, 0.080, 0.098), depth);
+          vec3 peakInk    = crestNight * nW + crestSun * sW + crestDay * dW;
+
+          // Layered horizontal/diagonal ink-wash rock strata (披麻皴 / 斧劈皴)
+          float inkStrata = fbm(vec2(px * 22.0 + y * 5.0 + fi * 3.0, y * 30.0));
+          float inkRidge  = fbm(vec2(px * 9.5 + fi * 4.1, y * 14.0));
+          vec3 mCol = peakInk * (0.76 + 0.34 * inkStrata) * (0.82 + 0.28 * litSide);
+
+          // Delicate mineral jade-gold brush tint on upper sunlit/moonlit slopes (只此青绿意韵)
+          vec3 jadeWash = vec3(0.06, 0.22, 0.24) * nW + vec3(0.45, 0.22, 0.16) * sW + vec3(0.10, 0.34, 0.32) * dW;
+          mCol += jadeWash * smoothstep(0.18, 0.0, distDown) * litSide * inkRidge * (0.48 - depth * 0.14);
+
+          // Soft directional rim highlight ONLY on moon/sun-facing ridges (no cartoon wireframe!)
+          float thinRim = smoothstep(0.0055, 0.0, ridge - y) * smoothstep(0.25, 0.85, litSide);
+          mCol += celColor * thinRim * 0.20 * celVis * haloScale * (1.0 - depth * 0.28);
+          mCol += vec3(0.55, 0.76, 1.0) * smoothstep(0.006, 0.0, ridge - y) * uLightning * 0.85;
+
+          // Shimmering distant silver waterfall thread cascading down layer 2 left peak (遥看瀑布挂前川!)
+          if (i == 2) {
+            float wfX = px - 0.118;
+            float wfTop = evalRidge(0.118, 2.0) - 0.035;
+            if (y < wfTop && y > 0.02 && abs(wfX) < 0.012) {
+              float wobble = (noise(vec2(y * 32.0 + t * 3.2, 1.5)) - 0.5) * 0.0022;
+              float wfThread = exp(-pow((wfX + wobble) * 340.0, 2.0)) * smoothstep(wfTop, wfTop - 0.025, y) * smoothstep(0.01, 0.06, y);
+              float wfFlow = 0.55 + 0.45 * noise(vec2(wfX * 90.0, y * 48.0 + t * 4.8));
+              vec3 wfCol = mix(vec3(0.52, 0.72, 0.84), vec3(0.95, 0.76, 0.62), sW);
+              mCol += wfCol * wfThread * wfFlow * (0.36 + uRain * 0.32);
+            }
+          }
+
+          // Textured craggy snow frost on upper rocky ridges when weather = snow
+          if (uSnow > 0.02) {
+            float frost = smoothstep(0.052, 0.0, ridge - y) * smoothstep(0.28, 0.76, inkStrata);
+            vec3 snowCol = mix(vec3(0.58, 0.72, 0.84), vec3(0.88, 0.93, 0.97), dW * 0.65 + sW * 0.2);
+            mCol = mix(mCol, snowCol, frost * uSnow * 0.82);
+          }
+
+          // Dissolve mountain base organically into luminous flowing valley cloud sea
+          float mistLift = smoothstep(0.06, 0.74, distDown) * (0.64 - depth * 0.18);
+          float driftMist = fbm(vec2(px * 3.8 - t * (0.012 + fi * 0.004) * (0.6 + uWind), y * 7.5 + fi * 2.7));
+          float valleyCloud = exp(-y * mix(5.8, 11.5, depth)) * (0.48 + 0.56 * driftMist) * (0.58 + uFog * 0.85 + uRain * 0.30);
+          mCol = mix(mCol, mistCol, clamp(mistLift + valleyCloud, 0.0, 0.88));
+          col = mix(col, mCol, mMask);
+        }
+      }
+
+      float hMist = exp(-y * 15.0) * (0.24 + uFog * 0.45 + uRain * 0.18);
+      col = mix(col, mistCol, clamp(hMist, 0.0, 0.72));
+      return col;
+    }
+
+    void main() {
+      vec2 uv = vUv;
+      float aspect = uRes.x / max(uRes.y, 1.0);
+      float t = uTime;
+      float horizon = 0.35;
+
+      vec3 col;
+      if (uv.y >= horizon) {
+        vec2 skyUv = vec2(uv.x, (uv.y - horizon) / (1.0 - horizon));
+        col = renderUpperWorld(skyUv, aspect, t, false);
+      } else {
+        float wy = (horizon - uv.y) / horizon;
+        float zDist = 1.0 / (wy + 0.09);
+
+        float wSpd = 0.30 + uWind * 0.62;
+        float w1 = sin(uv.x * 46.0 + zDist * 3.2 - t * wSpd * 2.1) * 0.0020;
+        float w2 = (noise(vec2(uv.x * 18.0 - t * 0.22 * wSpd, zDist * 1.5 + t * 0.32)) - 0.5) * 0.0092;
+        float rip = (w1 + w2) * (0.28 + wy * 1.08);
+
+        float rainSpark = 0.0;
+        if (uRain > 0.02) {
+          for (int k = 0; k < 2; k++) {
+            float fk = float(k);
+            vec2 rGrid = vec2(uv.x * aspect * mix(10.0, 17.0, fk), zDist * mix(1.6, 2.5, fk));
+            vec2 cid = floor(rGrid);
+            vec2 cf = fract(rGrid) - 0.5;
+            float seed = hash12(cid + fk * 37.1);
+            float phase = fract(t * (0.80 + seed * 0.50) + seed * 10.0);
+            vec2 center = (vec2(hash12(cid + 5.1), hash12(cid + 19.7)) - 0.5) * 0.42;
+            float d = length((cf - center) * vec2(1.0, 3.8));
+            float ring = exp(-abs(d - phase * 0.46) * 46.0) * (1.0 - phase) * (1.0 - phase);
+            rip += (ring - 0.01) * 0.006 * uRain;
+            rainSpark += ring * uRain * (0.19 - fk * 0.06);
+          }
+        }
+
+        vec2 reflUv = vec2(clamp(uv.x + rip, 0.0, 1.0), clamp(wy * 0.90 + rip * 1.6, 0.0, 1.0));
+        vec3 reflCol = renderUpperWorld(reflUv, aspect, t, true);
+
+        vec3 waterBase = mix(vec3(0.007, 0.018, 0.036), vec3(0.026, 0.054, 0.070), uTimeW.z * 0.8 + uTimeW.y * 0.3);
+        float fres = 0.38 + 0.52 * pow(1.0 - wy, 1.6);
+        col = mix(waterBase, reflCol * 0.74, fres);
+
+        // Shimmering vertical Moon/Sun reflection path aligned with celPos.x = 0.215
+        float celX = 0.215 + uMouse.x * 0.008;
+        float dxCel = abs(uv.x - celX + rip * 2.5);
+        float colShimmer = exp(-dxCel * mix(26.0, 11.0, wy)) * (0.35 + 0.65 * pow(max(0.0, sin(zDist * 7.5 - t * 2.4 + noise(vec2(uv.x * 22.0, zDist)) * 5.0)), 3.0));
+        float celVis = clamp(1.0 - uStorm * 0.80 - uRain * 0.45 - uFog * 0.38, 0.14, 1.0);
+        float haloScale = mix(1.0, 0.55 + 0.45 * abs(sin(uMoonPhase * PI)), uTimeW.x);
+        vec3 shimmerCol = vec3(0.88, 0.94, 1.0) * uTimeW.x + vec3(1.0, 0.65, 0.32) * uTimeW.y + vec3(0.86, 0.93, 0.90) * uTimeW.z;
+        col += shimmerCol * colShimmer * 0.36 * celVis * haloScale * (1.0 - wy * 0.32);
+
+        // Warm golden lantern reflection column beneath right-side cliff pavilion (x = 0.805)
+        float pavX = 0.805 + uMouse.x * 0.020;
+        float dxPav = abs(uv.x - pavX + rip * 3.0);
+        float lanternStrength = 0.58 + uTimeW.x * 0.58 + uRain * 0.25 + uSnow * 0.25;
+        float pavGlow = exp(-dxPav * mix(22.0, 9.5, wy)) * exp(-wy * 2.0);
+        float pavFlicker = 0.88 + 0.12 * sin(t * 5.3 + uv.y * 35.0);
+        col += vec3(1.00, 0.60, 0.20) * pavGlow * pavFlicker * lanternStrength * 0.50;
+
+        col += vec3(0.55, 0.75, 0.86) * rainSpark * (0.42 + uTimeW.z * 0.35);
+
+        float seamMist = exp(-wy * 16.0) * (0.28 + uFog * 0.44 + uRain * 0.18);
+        vec3 shoreTint = vec3(0.060, 0.130, 0.190) * uTimeW.x + vec3(0.50, 0.32, 0.24) * uTimeW.y + vec3(0.32, 0.44, 0.47) * uTimeW.z;
+        col = mix(col, shoreTint, clamp(seamMist, 0.0, 0.68));
+      }
+
+      float paper = (noise(uv * uRes * 0.28) - 0.5) * 0.015;
+      vec2 vc = uv - 0.5;
+      float vig = 1.0 - dot(vc * vec2(0.80, 1.00), vc * vec2(0.80, 1.00));
+      col *= smoothstep(0.16, 0.92, vig);
+
+      col = max(col, 0.0);
+      col = (col * (2.35 * col + 0.04)) / (col * (2.25 * col + 0.52) + 0.12);
+      col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.15));
+      gl_FragColor = vec4(col + paper, 1.0);
+    }
+  `;
+
+  function compileShader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      console.error(gl.getShaderInfoLog(s));
+      return null;
+    }
+    return s;
+  }
+
+  let glProg = null, U = {};
+  if (gl) {
+    const vs = compileShader(gl.VERTEX_SHADER, vsSrc);
+    const fs = compileShader(gl.FRAGMENT_SHADER, fsSrc);
+    if (vs && fs) {
+      glProg = gl.createProgram();
+      gl.attachShader(glProg, vs);
+      gl.attachShader(glProg, fs);
+      gl.linkProgram(glProg);
+      gl.useProgram(glProg);
+
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]), gl.STATIC_DRAW);
+      const aPos = gl.getAttribLocation(glProg, 'aPos');
+      gl.enableVertexAttribArray(aPos);
+      gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+      ['uRes','uTime','uMouse','uRain','uSnow','uFog','uCloud','uStorm','uWind','uTimeW','uLightning','uMoonPhase'].forEach((k) => {
+        U[k] = gl.getUniformLocation(glProg, k);
+      });
+    }
+  }
+
+  // =========================================================================
+  // 3. Layer 2: Master-Detail Painterly 2D Canvas
+  // =========================================================================
+  const art = document.getElementById('art');
+  const ctx = art.getContext('2d');
+  let W = 1280, H = 800, artDpr = 1;
+
+  function resize() {
+    W = Math.max(2, window.innerWidth);
+    H = Math.max(2, window.innerHeight);
+    if (gl) {
+      const glDpr = Math.min(window.devicePixelRatio || 1, 1.25);
+      glCanvas.width = Math.floor(W * glDpr);
+      glCanvas.height = Math.floor(H * glDpr);
+      gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+    }
+    artDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    art.width = Math.floor(W * artDpr);
+    art.height = Math.floor(H * artDpr);
+    ctx.setTransform(artDpr, 0, 0, artDpr, 0, 0);
+  }
+  window.addEventListener('resize', resize, { passive: true });
+  resize();
+
+  const RAIN_COUNT = 220;
+  const rainDrops = Array.from({ length: RAIN_COUNT }, () => ({
+    x: Math.random(), y: Math.random(), z: 0.35 + Math.random() * 0.65,
+    len: 14 + Math.random() * 24, speed: 0.72 + Math.random() * 0.55
+  }));
+
+  const SNOW_COUNT = 165;
+  const snowFlakes = Array.from({ length: SNOW_COUNT }, () => ({
+    x: Math.random(), y: Math.random(), r: 1.2 + Math.random() * 3.2,
+    z: 0.3 + Math.random() * 0.7, phase: Math.random() * Math.PI * 2, speed: 0.055 + Math.random() * 0.075
+  }));
+
+  const FIREFLY_COUNT = 44;
+  const fireflies = Array.from({ length: FIREFLY_COUNT }, () => ({
+    x: Math.random(), y: 0.42 + Math.random() * 0.48, r: 1.3 + Math.random() * 2.1,
+    phase: Math.random() * Math.PI * 2, vx: (Math.random() - 0.5) * 0.011, vy: (Math.random() - 0.5) * 0.007
+  }));
+
+  const MIST_COUNT = 10;
+  const mistBands = Array.from({ length: MIST_COUNT }, (_, i) => ({
+    x: Math.random(), y: 0.55 + (i / MIST_COUNT) * 0.22,
+    w: 0.32 + Math.random() * 0.28, h: 0.055 + Math.random() * 0.065,
+    speed: 0.006 + Math.random() * 0.010, alpha: 0.20 + Math.random() * 0.30
+  }));
+
+  const BIRDS = Array.from({ length: 5 }, (_, i) => ({
+    ox: -0.024 * i - Math.random() * 0.012,
+    oy: (i % 2 === 0 ? -1 : 1) * (0.005 + i * 0.003),
+    phase: i * 1.15
+  }));
+
+  // Rare graceful shooting star for clear nights
+  let meteor = { active: 0, x: 0.58, y: 0.14, vx: -0.26, vy: 0.13, len: 0.11 };
+  let nextMeteorAt = 4.5;
+
+  let bolt = { active: 0, x: 0.42, segs: [] };
+  let nextBoltAt = 2.5;
+
+  function triggerLightning(t) {
+    bolt.active = 1.0;
+    bolt.x = 0.22 + Math.random() * 0.46;
+    const segs = [];
+    let cx = bolt.x * W;
+    let cy = H * 0.04;
+    const endY = H * (0.44 + Math.random() * 0.14);
+    const steps = 11;
+    for (let i = 0; i <= steps; i++) {
+      segs.push([cx, cy]);
+      cx += (Math.random() - 0.5) * W * 0.032;
+      cy += (endY - H * 0.04) / steps;
+    }
+    bolt.segs = segs;
+    env.lightning = 1.0;
+    nextBoltAt = t + 3.2 + Math.random() * 5.5;
+  }
+
+  // Organic layered Chinese ink-brush pine canopy
+  function drawPineCanopy(cx, cy, rx, ry, inkDark, snowAmt, rimLight) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    const tufts = [
+      [-0.58, 0.15, 0.48, 0.72],
+      [-0.22, -0.18, 0.52, 0.85],
+      [0.18, -0.22, 0.55, 0.88],
+      [0.56, 0.08, 0.46, 0.70],
+      [0.02, 0.16, 0.62, 0.56]
+    ];
+    ctx.fillStyle = inkDark;
+    for (let i = 0; i < tufts.length; i++) {
+      const [ox, oy, wr, hr] = tufts[i];
+      ctx.beginPath();
+      const tx = ox * rx, ty = oy * ry, tr = wr * rx, th = hr * ry;
+      ctx.moveTo(tx - tr, ty + th * 0.25);
+      for (let k = 0; k <= 6; k++) {
+        const a = Math.PI + (k / 6) * Math.PI;
+        const jag = (k % 2 === 0 ? 1.08 : 0.82);
+        ctx.lineTo(tx + Math.cos(a) * tr * jag, ty + Math.sin(a) * th * jag);
+      }
+      ctx.quadraticCurveTo(tx, ty + th * 0.35, tx - tr, ty + th * 0.25);
+      ctx.closePath();
+      ctx.fill();
+    }
+    if (rimLight > 0.05) {
+      ctx.strokeStyle = `rgba(170, 215, 238, ${rimLight * 0.22})`;
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(-rx * 0.75, -ry * 0.12);
+      ctx.quadraticCurveTo(0, -ry * 0.92, rx * 0.72, -ry * 0.18);
+      ctx.stroke();
+    }
+    if (snowAmt > 0.05) {
+      ctx.fillStyle = `rgba(222, 238, 250, ${snowAmt * 0.72})`;
+      for (let i = 0; i < 4; i++) {
+        const [ox, oy, wr, hr] = tufts[i];
+        const tx = ox * rx, ty = oy * ry - hr * ry * 0.38;
+        ctx.beginPath();
+        ctx.ellipse(tx, ty, wr * rx * 0.68, hr * ry * 0.26, 0, Math.PI, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  // Authentic 5-petal Chinese ink-painting winter plum blossom (五瓣暗香红梅)
+  function drawPlumBlossom(x, y, r, rotA, snowAmt) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rotA);
+    for (let p = 0; p < 5; p++) {
+      const a = (p / 5) * Math.PI * 2;
+      const px = Math.cos(a) * r * 0.56;
+      const py = Math.sin(a) * r * 0.56;
+      const pg = ctx.createRadialGradient(px, py, 0, px, py, r * 0.62);
+      pg.addColorStop(0, snowAmt > 0.3 ? 'rgba(246, 138, 146, 0.94)' : 'rgba(232, 92, 102, 0.90)');
+      pg.addColorStop(0.7, 'rgba(176, 36, 52, 0.86)');
+      pg.addColorStop(1, 'rgba(130, 20, 36, 0.25)');
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.ellipse(px, py, r * 0.52, r * 0.42, a, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Warm pale-gold stamen heart
+    ctx.fillStyle = 'rgba(255, 224, 152, 0.92)';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Reusable Pavilion + Cliff Pine geometry renderer (used both upright AND for real lake reflection!)
+  function renderPavilionCore(px, cliffTopY, s, t, windSway, warmFactor, inkBody, inkMid, inkRim, isRefl) {
+    const flicker = 0.90 + 0.10 * Math.sin(t * 6.2) * Math.cos(t * 2.7);
+    const baseW = 148 * s;
+    const baseY = cliffTopY + 2 * s;
+    const hallW = 94 * s;
+    const hallH = 62 * s;
+    const hallTop = baseY - 10 * s - hallH;
+
+    // 1. Ancient Twisted Cliffside Ink Pine
+    const treeX = px - 94 * s;
+    const treeY = cliffTopY + 8 * s;
+    ctx.strokeStyle = inkBody;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 9.0 * s;
+    ctx.beginPath();
+    ctx.moveTo(treeX + 6 * s, treeY + 16 * s);
+    ctx.bezierCurveTo(treeX - 18 * s, treeY - 34 * s, treeX - 66 * s + windSway * 0.3, treeY - 62 * s, treeX - 114 * s + windSway * 0.65, treeY - 48 * s);
+    ctx.stroke();
+
+    ctx.lineWidth = 5.2 * s;
+    ctx.beginPath();
+    ctx.moveTo(treeX - 24 * s, treeY - 32 * s);
+    ctx.bezierCurveTo(treeX - 36 * s, treeY - 82 * s, treeX - 76 * s + windSway * 0.5, treeY - 106 * s, treeX - 104 * s + windSway * 0.85, treeY - 100 * s);
+    ctx.stroke();
+
+    const rimF = isRefl ? 0.0 : (0.4 + env.lightning * 0.9 + env.sunset * 0.45);
+    const snowA = isRefl ? env.snow * 0.55 : env.snow;
+    drawPineCanopy(treeX - 118 * s + windSway * 0.72, treeY - 52 * s, 46 * s, 18 * s, inkBody, snowA, rimF);
+    drawPineCanopy(treeX - 70 * s + windSway * 0.45, treeY - 66 * s, 38 * s, 15 * s, inkMid, snowA, rimF);
+    drawPineCanopy(treeX - 98 * s + windSway * 0.85, treeY - 104 * s, 48 * s, 18 * s, inkBody, snowA, rimF);
+    drawPineCanopy(treeX - 40 * s + windSway * 0.35, treeY - 84 * s, 34 * s, 14 * s, inkMid, snowA, rimF);
+
+    // 2. Miniature Cliffside Stone Lantern (崖边石灯笼) beside the pine roots
+    const slx = px - 126 * s;
+    const sly = cliffTopY + 18 * s;
+    ctx.fillStyle = inkBody;
+    ctx.fillRect(slx - 3.5 * s, sly - 11 * s, 7 * s, 14 * s);
+    ctx.beginPath();
+    ctx.moveTo(slx - 9 * s, sly - 11 * s);
+    ctx.lineTo(slx, sly - 18 * s);
+    ctx.lineTo(slx + 9 * s, sly - 11 * s);
+    ctx.closePath();
+    ctx.fill();
+    const slg = ctx.createRadialGradient(slx, sly - 7 * s, 0.5 * s, slx, sly - 7 * s, 22 * s);
+    slg.addColorStop(0, `rgba(255, 212, 122, ${0.88 * warmFactor * flicker})`);
+    slg.addColorStop(0.45, `rgba(255, 138, 48, ${0.34 * warmFactor * flicker})`);
+    slg.addColorStop(1, 'rgba(255, 110, 20, 0)');
+    ctx.fillStyle = slg;
+    ctx.beginPath();
+    ctx.arc(slx, sly - 7 * s, 22 * s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffd985';
+    ctx.fillRect(slx - 2.0 * s, sly - 9.5 * s, 4.0 * s, 4.5 * s);
+
+    // 3. Stone Terrace & Carved Balustrade + Winding Cliff Steps
+    ctx.fillStyle = inkMid;
+    ctx.fillRect(px - baseW * 0.5, baseY - 10 * s, baseW, 14 * s);
+    if (!isRefl) {
+      ctx.strokeStyle = inkRim;
+      ctx.lineWidth = 1.1 * s;
+      ctx.beginPath();
+      ctx.moveTo(px - baseW * 0.54, baseY - 10 * s);
+      ctx.lineTo(px + baseW * 0.54, baseY - 10 * s);
+      ctx.moveTo(px - baseW * 0.52, baseY - 19 * s);
+      ctx.lineTo(px + baseW * 0.52, baseY - 19 * s);
+      for (let i = -4; i <= 4; i++) {
+        const rx = px + i * (baseW * 0.125);
+        ctx.moveTo(rx, baseY - 10 * s);
+        ctx.lineTo(rx, baseY - 21 * s);
+      }
+      ctx.stroke();
+    }
+
+    // 4. Warm Volumetric Aura & Illuminated Lattice Hall
+    const aura = ctx.createRadialGradient(px, hallTop + hallH * 0.52, 6 * s, px, hallTop + hallH * 0.52, 148 * s);
+    aura.addColorStop(0, `rgba(255, 186, 90, ${(isRefl ? 0.34 : 0.44) * warmFactor * flicker})`);
+    aura.addColorStop(0.45, `rgba(245, 132, 48, ${(isRefl ? 0.12 : 0.16) * warmFactor * flicker})`);
+    aura.addColorStop(1, 'rgba(245, 120, 40, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(px, hallTop + hallH * 0.52, 148 * s, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = inkBody;
+    ctx.fillRect(px - hallW * 0.5, hallTop, hallW, hallH);
+
+    const winGrad = ctx.createLinearGradient(px, hallTop + 10 * s, px, hallTop + hallH - 8 * s);
+    winGrad.addColorStop(0, `rgba(255, 220, 142, ${0.90 * warmFactor * flicker})`);
+    winGrad.addColorStop(0.55, `rgba(255, 162, 65, ${0.82 * warmFactor * flicker})`);
+    winGrad.addColorStop(1, `rgba(188, 82, 26, ${0.58 * warmFactor * flicker})`);
+    ctx.fillStyle = winGrad;
+    [-27 * s, 0, 27 * s].forEach((ox) => {
+      ctx.fillRect(px + ox - 10.5 * s, hallTop + 11 * s, 21 * s, hallH - 21 * s);
+    });
+
+    ctx.strokeStyle = inkBody;
+    ctx.lineWidth = 2.6 * s;
+    [-45 * s, -15 * s, 15 * s, 45 * s].forEach((ox) => {
+      ctx.beginPath();
+      ctx.moveTo(px + ox, hallTop - 4 * s);
+      ctx.lineTo(px + ox, baseY - 10 * s);
+      ctx.stroke();
+    });
+    if (!isRefl) {
+      // Delicate lattice muntins & carved dougong bracket beam (斗拱)
+      ctx.lineWidth = 1.05 * s;
+      [-27 * s, 0, 27 * s].forEach((ox) => {
+        ctx.strokeRect(px + ox - 10.5 * s, hallTop + 11 * s, 21 * s, hallH - 21 * s);
+        ctx.beginPath();
+        ctx.moveTo(px + ox, hallTop + 11 * s); ctx.lineTo(px + ox, hallTop + hallH - 10 * s);
+        ctx.moveTo(px + ox - 10.5 * s, hallTop + 25 * s); ctx.lineTo(px + ox + 10.5 * s, hallTop + 25 * s);
+        ctx.moveTo(px + ox - 10.5 * s, hallTop + 39 * s); ctx.lineTo(px + ox + 10.5 * s, hallTop + 39 * s);
+        ctx.stroke();
+      });
+      // Subtle warm golden light reflecting onto underside of lower eave (檐底暖反光)
+      ctx.strokeStyle = `rgba(255, 178, 82, ${0.32 * warmFactor * flicker})`;
+      ctx.lineWidth = 2.0 * s;
+      ctx.beginPath();
+      ctx.moveTo(px - 68 * s, hallTop + 6 * s);
+      ctx.lineTo(px + 68 * s, hallTop + 6 * s);
+      ctx.stroke();
+    }
+
+    function drawCurvedRoof(cx, baseYRoof, halfW, peakH, tipLift, upperHalfW) {
+      ctx.fillStyle = inkBody;
+      ctx.beginPath();
+      // Sweeping upturned flying eave tips (飞檐翘角)
+      ctx.moveTo(cx - halfW - 4 * s, baseYRoof - tipLift - 4 * s);
+      ctx.quadraticCurveTo(cx - halfW * 0.90, baseYRoof - tipLift * 0.4, cx - halfW * 0.56, baseYRoof + 4 * s);
+      ctx.quadraticCurveTo(cx - halfW * 0.30, baseYRoof - peakH * 0.45, cx - upperHalfW, baseYRoof - peakH);
+      ctx.lineTo(cx + upperHalfW, baseYRoof - peakH);
+      ctx.quadraticCurveTo(cx + halfW * 0.30, baseYRoof - peakH * 0.45, cx + halfW * 0.56, baseYRoof + 4 * s);
+      ctx.quadraticCurveTo(cx + halfW * 0.90, baseYRoof - tipLift * 0.4, cx + halfW + 4 * s, baseYRoof - tipLift - 4 * s);
+      ctx.quadraticCurveTo(cx + halfW * 0.72, baseYRoof + 13 * s, cx + halfW * 0.80, baseYRoof + 8 * s);
+      ctx.lineTo(cx - halfW * 0.80, baseYRoof + 8 * s);
+      ctx.quadraticCurveTo(cx - halfW * 0.72, baseYRoof + 13 * s, cx - halfW - 4 * s, baseYRoof - tipLift - 4 * s);
+      ctx.closePath();
+      ctx.fill();
+
+      if (!isRefl) {
+        // Subtle ceramic roof tile ribs catching moon/sunset sheen
+        ctx.strokeStyle = inkRim;
+        ctx.lineWidth = 1.15 * s;
+        ctx.beginPath();
+        ctx.moveTo(cx - halfW - 3 * s, baseYRoof - tipLift - 3 * s);
+        ctx.quadraticCurveTo(cx - halfW * 0.56, baseYRoof + 4 * s, cx - upperHalfW, baseYRoof - peakH);
+        ctx.lineTo(cx + upperHalfW, baseYRoof - peakH);
+        ctx.quadraticCurveTo(cx + halfW * 0.56, baseYRoof + 4 * s, cx + halfW + 3 * s, baseYRoof - tipLift - 3 * s);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(155, 200, 224, 0.09)';
+        ctx.lineWidth = 0.8 * s;
+        for (let r = -3; r <= 3; r++) {
+          const f = r / 3.5;
+          ctx.beginPath();
+          ctx.moveTo(cx + f * upperHalfW, baseYRoof - peakH + 2 * s);
+          ctx.quadraticCurveTo(cx + f * halfW * 0.48, baseYRoof - peakH * 0.25, cx + f * halfW * 0.78, baseYRoof + 6 * s);
+          ctx.stroke();
+        }
+      }
+
+      if (snowA > 0.05) {
+        ctx.strokeStyle = `rgba(224, 240, 252, ${snowA * 0.82})`;
+        ctx.lineWidth = 2.9 * s;
+        ctx.beginPath();
+        ctx.moveTo(cx - halfW * 0.94, baseYRoof - tipLift * 0.88);
+        ctx.quadraticCurveTo(cx - halfW * 0.54, baseYRoof + 3 * s, cx - upperHalfW, baseYRoof - peakH + 1 * s);
+        ctx.lineTo(cx + upperHalfW, baseYRoof - peakH + 1 * s);
+        ctx.quadraticCurveTo(cx + halfW * 0.54, baseYRoof + 3 * s, cx + halfW * 0.94, baseYRoof - tipLift * 0.88);
+        ctx.stroke();
+      }
+    }
+
+    const lowerRoofY = hallTop + 2 * s;
+    drawCurvedRoof(px, lowerRoofY, 94 * s, 30 * s, 15 * s, 40 * s);
+
+    // Subtle inscribed plaque under upper eave (亭匾)
+    if (!isRefl) {
+      ctx.fillStyle = '#09101a';
+      ctx.strokeStyle = `rgba(218, 175, 102, ${0.48 * warmFactor})`;
+      ctx.lineWidth = 0.9 * s;
+      ctx.fillRect(px - 14 * s, lowerRoofY + 6 * s, 28 * s, 10 * s);
+      ctx.strokeRect(px - 14 * s, lowerRoofY + 6 * s, 28 * s, 10 * s);
+    }
+
+    // Second-story gallery
+    const upperTop = lowerRoofY - 56 * s;
+    ctx.fillStyle = inkBody;
+    ctx.fillRect(px - 36 * s, upperTop, 72 * s, 30 * s);
+    ctx.fillStyle = `rgba(255, 198, 102, ${0.76 * warmFactor * flicker})`;
+    ctx.fillRect(px - 18 * s, upperTop + 7 * s, 36 * s, 16 * s);
+    ctx.strokeStyle = inkBody;
+    ctx.lineWidth = 2.0 * s;
+    ctx.strokeRect(px - 18 * s, upperTop + 7 * s, 36 * s, 16 * s);
+    ctx.beginPath();
+    ctx.moveTo(px - 6 * s, upperTop + 7 * s); ctx.lineTo(px - 6 * s, upperTop + 23 * s);
+    ctx.moveTo(px + 6 * s, upperTop + 7 * s); ctx.lineTo(px + 6 * s, upperTop + 23 * s);
+    ctx.stroke();
+
+    // Upper peaked roof + finial spire (攒尖宝顶)
+    drawCurvedRoof(px, upperTop + 4 * s, 74 * s, 48 * s, 14 * s, 3 * s);
+    ctx.strokeStyle = inkBody;
+    ctx.lineWidth = 2.5 * s;
+    ctx.beginPath();
+    ctx.moveTo(px, upperTop - 42 * s);
+    ctx.lineTo(px, upperTop - 60 * s);
+    ctx.stroke();
+    ctx.fillStyle = inkMid;
+    ctx.beginPath();
+    ctx.arc(px, upperTop - 49 * s, 3.6 * s, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Delicate curling tea/incense wisp rising softly from pavilion roof (一缕轻烟)
+    if (!isRefl && env.storm < 0.5) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(195, 222, 238, ${0.14 * (1.0 - env.rain * 0.5)})`;
+      ctx.lineWidth = 3.2 * s;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      const sx0 = px + 24 * s, sy0 = upperTop - 22 * s;
+      ctx.moveTo(sx0, sy0);
+      for (let k = 1; k <= 6; k++) {
+        const f = k / 6;
+        const wx = sx0 - f * (18 + env.wind * 32) * s + Math.sin(t * 1.1 + f * 4.5) * 9 * s * f;
+        const wy = sy0 - f * 52 * s;
+        ctx.lineTo(wx, wy);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 5. Swaying Red-Gold Palace Lanterns under Lower Eaves
+    [-76 * s, 76 * s].forEach((ox, idx) => {
+      const anchorX = px + ox;
+      const anchorY = lowerRoofY + 2 * s;
+      const swing = Math.sin(t * (1.8 + env.wind * 2.2) + idx * 1.4) * (4.0 + env.wind * 11.0) * s;
+      const lx = anchorX + swing;
+      const ly = anchorY + 18 * s;
+
+      if (!isRefl) {
+        ctx.strokeStyle = 'rgba(120, 95, 70, 0.75)';
+        ctx.lineWidth = 1.0 * s;
+        ctx.beginPath();
+        ctx.moveTo(anchorX, anchorY);
+        ctx.lineTo(lx, ly - 6 * s);
+        ctx.stroke();
+      }
+
+      const lg = ctx.createRadialGradient(lx, ly, 1 * s, lx, ly, 36 * s);
+      lg.addColorStop(0, `rgba(255, 226, 145, ${0.95 * warmFactor * flicker})`);
+      lg.addColorStop(0.35, `rgba(255, 118, 42, ${0.50 * warmFactor * flicker})`);
+      lg.addColorStop(1, 'rgba(255, 90, 20, 0)');
+      ctx.fillStyle = lg;
+      ctx.beginPath();
+      ctx.arc(lx, ly, 36 * s, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = `rgba(255, 176, 80, ${0.95 * flicker})`;
+      ctx.beginPath();
+      ctx.ellipse(lx, ly, 4.8 * s, 6.8 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (!isRefl) {
+        ctx.strokeStyle = 'rgba(220, 72, 44, 0.86)';
+        ctx.lineWidth = 1.2 * s;
+        ctx.beginPath();
+        ctx.moveTo(lx, ly + 7 * s);
+        ctx.lineTo(lx + swing * 0.35, ly + 16 * s);
+        ctx.stroke();
+      }
+    });
+  }
+
+  function drawPavilionScene(t) {
+    const px = W * 0.805 + mouseX * W * 0.020; // cleanly right of GlassClock & GlassPulse!
+    const shoreY = H * 0.652;
+    const cliffTopY = H * 0.562 + mouseY * H * 0.010;
+    const s = Math.min(W / 1440, H / 900);
+
+    const windSway = Math.sin(t * (1.25 + env.wind * 1.8)) * (2.5 + env.wind * 7.5) * s;
+    const warmFactor = 0.58 + env.night * 0.55 + env.rain * 0.24 + env.snow * 0.24 + pavClickGlow * 0.45;
+    const inkBody = env.day > 0.65 ? '#0d1a23' : '#070d16';
+    const inkMid  = env.day > 0.65 ? '#142632' : '#0e1724';
+    const inkRim  = env.lightning > 0.05
+      ? `rgba(185,222,255,${0.28 + env.lightning * 0.65})`
+      : (env.sunset > 0.45 ? 'rgba(248,162,102,0.34)' : 'rgba(135,195,222,0.22)');
+
+    // A. REAL INVERTED SHIMMERING LAKE REFLECTION OF PAVILION + LANTERNS + PINE!
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, shoreY + 2 * s, W, H - shoreY);
+    ctx.clip();
+    ctx.globalAlpha = 0.29;
+    ctx.translate(0, shoreY * 2 + 4 * s);
+    ctx.scale(1, -0.80);
+    const ripShift = Math.sin(t * 2.4) * 2.2 * s;
+    ctx.translate(ripShift, 0);
+    renderPavilionCore(px, cliffTopY, s, t, windSway, warmFactor, '#060c15', '#0a1420', inkRim, true);
+    ctx.restore();
+
+    // Soft organic water fade melting the pavilion reflection smoothly into the dark lake
+    ctx.save();
+    const reflMask = ctx.createLinearGradient(px, shoreY + 2 * s, px, shoreY + 220 * s);
+    reflMask.addColorStop(0, 'rgba(6, 12, 20, 0.22)');
+    reflMask.addColorStop(0.55, 'rgba(6, 12, 20, 0.16)');
+    reflMask.addColorStop(1, 'rgba(6, 12, 20, 0)');
+    ctx.fillStyle = reflMask;
+    ctx.beginPath();
+    ctx.moveTo(px - 235 * s, shoreY + 3 * s);
+    ctx.lineTo(W + 40, shoreY + 3 * s);
+    ctx.lineTo(W + 40, shoreY + 130 * s);
+    ctx.quadraticCurveTo(px + 20 * s, shoreY + 100 * s, px - 140 * s, shoreY + 54 * s);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // B. Grounded Craggy Ink Cliff Promontory
+    ctx.save();
+    const cliffGrad = ctx.createLinearGradient(px - 220 * s, cliffTopY - 30 * s, px + 240 * s, shoreY + 25 * s);
+    cliffGrad.addColorStop(0, inkMid);
+    cliffGrad.addColorStop(0.6, inkBody);
+    cliffGrad.addColorStop(1, '#040810');
+    ctx.fillStyle = cliffGrad;
+    ctx.beginPath();
+    ctx.moveTo(px - 238 * s, shoreY + 3 * s);
+    ctx.lineTo(px - 198 * s, shoreY - 16 * s);
+    ctx.lineTo(px - 154 * s, cliffTopY + 38 * s);
+    ctx.lineTo(px - 108 * s, cliffTopY + 6 * s);
+    ctx.lineTo(px - 74 * s, cliffTopY);
+    ctx.lineTo(px + 98 * s, cliffTopY + 3 * s);
+    ctx.lineTo(px + 156 * s, cliffTopY - 22 * s);
+    ctx.lineTo(W + 40, cliffTopY - 46 * s);
+    ctx.lineTo(W + 40, shoreY + 14 * s);
+    ctx.quadraticCurveTo(px + 85 * s, shoreY + 18 * s, px - 45 * s, shoreY + 10 * s);
+    ctx.quadraticCurveTo(px - 155 * s, shoreY + 12 * s, px - 238 * s, shoreY + 3 * s);
+    ctx.closePath();
+    ctx.fill();
+
+    const shoreMist = ctx.createLinearGradient(px - 240 * s, shoreY - 12 * s, px - 240 * s, shoreY + 26 * s);
+    shoreMist.addColorStop(0, 'rgba(130, 175, 198, 0)');
+    shoreMist.addColorStop(0.45, `rgba(135, 180, 202, ${0.14 + env.fog * 0.16})`);
+    shoreMist.addColorStop(1, 'rgba(130, 175, 198, 0)');
+    ctx.fillStyle = shoreMist;
+    ctx.fillRect(px - 245 * s, shoreY - 10 * s, W - (px - 245 * s) + 30, 36 * s);
+
+    ctx.strokeStyle = inkRim;
+    ctx.lineWidth = 1.15 * s;
+    ctx.beginPath();
+    ctx.moveTo(px - 150 * s, cliffTopY + 38 * s);
+    ctx.lineTo(px - 106 * s, cliffTopY + 8 * s);
+    ctx.lineTo(px - 72 * s, cliffTopY + 2 * s);
+    ctx.lineTo(px + 86 * s, cliffTopY + 4 * s);
+    ctx.stroke();
+
+    if (env.snow > 0.05) {
+      ctx.fillStyle = `rgba(218, 236, 250, ${env.snow * 0.56})`;
+      ctx.beginPath();
+      ctx.moveTo(px - 110 * s, cliffTopY + 7 * s);
+      ctx.quadraticCurveTo(px - 45 * s, cliffTopY - 3 * s, px + 88 * s, cliffTopY + 3 * s);
+      ctx.lineTo(px + 80 * s, cliffTopY + 11 * s);
+      ctx.lineTo(px - 98 * s, cliffTopY + 13 * s);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // C. Upright Master Pavilion, Pine, Stone Lantern & Lanterns
+    renderPavilionCore(px, cliffTopY, s, t, windSway, warmFactor, inkBody, inkMid, inkRim, false);
+
+    // D. Gallery-Grade Top-Right Winter Plum Branch (暗香疏影五瓣红梅)
+    const fgX = W + 12 + mouseX * W * 0.032;
+    const fgY = H * 0.195 + mouseY * H * 0.020;
+    ctx.strokeStyle = '#050910';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 6.2 * s;
+    ctx.beginPath();
+    ctx.moveTo(fgX, fgY);
+    ctx.bezierCurveTo(fgX - 75 * s, fgY + 8 * s, fgX - 135 * s + windSway * 0.55, fgY + 46 * s, fgX - 216 * s + windSway, fgY + 28 * s);
+    ctx.stroke();
+
+    ctx.lineWidth = 2.6 * s;
+    ctx.beginPath();
+    ctx.moveTo(fgX - 88 * s, fgY + 22 * s);
+    ctx.quadraticCurveTo(fgX - 125 * s + windSway * 0.4, fgY - 6 * s, fgX - 160 * s + windSway * 0.75, fgY - 16 * s);
+    ctx.moveTo(fgX - 138 * s + windSway * 0.55, fgY + 38 * s);
+    ctx.quadraticCurveTo(fgX - 168 * s + windSway * 0.8, fgY + 64 * s, fgX - 202 * s + windSway, fgY + 68 * s);
+    ctx.stroke();
+
+    // Fine calligraphy twigs
+    ctx.lineWidth = 1.4 * s;
+    ctx.beginPath();
+    ctx.moveTo(fgX - 168 * s + windSway * 0.75, fgY + 34 * s);
+    ctx.lineTo(fgX - 196 * s + windSway * 0.92, fgY + 12 * s);
+    ctx.moveTo(fgX - 116 * s + windSway * 0.35, fgY + 8 * s);
+    ctx.lineTo(fgX - 135 * s + windSway * 0.55, fgY - 22 * s);
+    ctx.stroke();
+
+    const rimF = 0.4 + env.lightning * 0.9 + env.sunset * 0.45;
+    drawPineCanopy(fgX - 62 * s + windSway * 0.32, fgY + 4 * s, 54 * s, 18 * s, '#050910', env.snow, rimF * 0.75);
+
+    const plumSpecs = [
+      [-160, -16, 6.2, 0.2], [-135, -22, 4.8, 1.1], [-122, 0, 5.2, 2.0],
+      [-214, 28, 6.5, 0.7], [-194, 13, 5.0, 1.8], [-174, 38, 5.6, 2.5],
+      [-200, 67, 5.8, 0.4], [-176, 59, 4.6, 1.4], [-152, 44, 4.4, 2.9]
+    ];
+    for (let i = 0; i < plumSpecs.length; i++) {
+      const [bxOff, byOff, br, rotA] = plumSpecs[i];
+      const bx = fgX + bxOff * s + windSway * (0.45 + i * 0.055);
+      const by = fgY + byOff * s;
+      drawPlumBlossom(bx, by, br * s, rotA, env.snow);
+    }
+
+    ctx.restore();
+  }
+
+  // Far Bottom-Left Graceful Chinese Ink Bamboo (郑板桥风墨竹剪影, 100% clear of GlassPulse!)
+  function drawLeftBambooReeds(t) {
+    const s = Math.min(W / 1440, H / 900);
+    const baseX = -6 + mouseX * W * 0.028;
+    const baseY = H + 10 + mouseY * H * 0.014;
+    const brushPush = (rawMouseNx < 0.16 && rawMouseNy > 0.62) ? ((0.16 - rawMouseNx) * 95 * s) : 0;
+    const wind = Math.sin(t * (1.1 + env.wind * 1.8)) * (5 + env.wind * 15) * s + brushPush;
+
+    ctx.save();
+    const stalks = [
+      { x: 24, h: 285, bend: 46, w: 3.4, nodes: [0.46, 0.68, 0.88] },
+      { x: 52, h: 215, bend: 58, w: 2.6, nodes: [0.52, 0.76, 0.94] },
+      { x: 86, h: 148, bend: 38, w: 2.0, nodes: [0.56, 0.84] }
+    ];
+    ctx.strokeStyle = '#050a12';
+    ctx.fillStyle = '#060c16';
+    ctx.lineCap = 'round';
+
+    function drawBambooLeaf(ox, oy, ang, len, wid) {
+      ctx.save();
+      ctx.translate(ox, oy);
+      ctx.rotate(ang);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(len * 0.36, -wid, len, 0.8 * s);
+      ctx.quadraticCurveTo(len * 0.42, wid * 0.72, 0, 0);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    for (let i = 0; i < stalks.length; i++) {
+      const st = stalks[i];
+      const x0 = baseX + st.x * s;
+      const y0 = baseY;
+      const tipX = x0 + st.bend * s + wind * (0.55 + i * 0.14);
+      const tipY = y0 - st.h * s;
+      const ctrlX = x0 + st.bend * 0.32 * s + wind * 0.28;
+      const ctrlY = y0 - st.h * 0.56 * s;
+
+      // Segmented bamboo culm
+      ctx.lineWidth = st.w * s;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(ctrlX, ctrlY, tipX, tipY);
+      ctx.stroke();
+
+      // Natural drooping "个 / 介" Chinese ink bamboo leaf clusters at each culm node
+      for (let j = 0; j < st.nodes.length; j++) {
+        const f = st.nodes[j];
+        const inv = 1 - f;
+        const nx = inv * inv * x0 + 2 * inv * f * ctrlX + f * f * tipX;
+        const ny = inv * inv * y0 + 2 * inv * f * ctrlY + f * f * tipY;
+        const sway = Math.sin(t * 1.45 + i * 1.3 + j * 0.9) * (0.05 + env.wind * 0.11);
+
+        // Delicate bamboo node ring
+        ctx.lineWidth = 1.6 * s;
+        ctx.beginPath();
+        ctx.moveTo(nx - st.w * 0.85 * s, ny);
+        ctx.lineTo(nx + st.w * 0.85 * s, ny);
+        ctx.stroke();
+
+        // Fine twig extending gently rightward & downward
+        const twigX = nx + (16 + j * 4) * s;
+        const twigY = ny - (8 - j * 2) * s;
+        ctx.lineWidth = 1.1 * s;
+        ctx.beginPath();
+        ctx.moveTo(nx, ny);
+        ctx.lineTo(twigX, twigY);
+        ctx.stroke();
+
+        // 3 classic drooping Chinese brush bamboo leaves (介字形垂叶)
+        const baseLen = (34 - i * 4 - j * 2) * s;
+        drawBambooLeaf(twigX, twigY, 0.22 + sway, baseLen * 1.05, 3.6 * s);
+        drawBambooLeaf(twigX, twigY, 0.68 + sway * 1.1, baseLen * 0.92, 3.2 * s);
+        drawBambooLeaf(twigX - 4 * s, twigY + 2 * s, 1.18 + sway * 0.9, baseLen * 0.76, 2.8 * s);
+        if (j > 0) {
+          drawBambooLeaf(nx - 2 * s, ny - 2 * s, 2.38 - sway * 0.7, baseLen * 0.72, 2.7 * s);
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  // Solitary Misty River Boat with Bamboo-Hatted Boatman & Shimmering Wake (蓑笠孤舟 + 水波尾迹)
+  function drawRiverBoat(t) {
+    const s = Math.min(W / 1440, H / 900);
+    // Keep boat gliding gracefully in left lake x=0.10..0.31 so it NEVER collides with center GlassPulse!
+    const cycle = ((t * 0.0038 + 0.45) % 1.0);
+    const bx = W * (0.10 + cycle * 0.21) + mouseX * W * 0.015;
+    const by = H * 0.742 + Math.sin(t * 1.4) * 1.5 * s + mouseY * H * 0.008;
+    const warmFactor = 0.58 + env.night * 0.55 + env.rain * 0.25 + env.snow * 0.25;
+    const flicker = 0.88 + 0.12 * Math.sin(t * 7.1);
+
+    ctx.save();
+    // Delicate V-shaped water wake trailing behind the gliding sampan
+    ctx.strokeStyle = 'rgba(175, 212, 232, 0.14)';
+    ctx.lineWidth = 1.0 * s;
+    ctx.beginPath();
+    ctx.moveTo(bx - 28 * s, by + 3 * s);
+    ctx.quadraticCurveTo(bx - 65 * s, by + 8 * s, bx - 108 * s, by + 13 * s);
+    ctx.moveTo(bx - 28 * s, by + 1 * s);
+    ctx.quadraticCurveTo(bx - 60 * s, by - 1 * s, bx - 95 * s, by - 3 * s);
+    ctx.stroke();
+
+    // Soft water shadow under hull
+    ctx.fillStyle = 'rgba(4, 9, 16, 0.46)';
+    ctx.beginPath();
+    ctx.ellipse(bx, by + 6 * s, 30 * s, 3.2 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Curved wooden sampan hull
+    ctx.fillStyle = '#060b13';
+    ctx.beginPath();
+    ctx.moveTo(bx - 32 * s, by - 2 * s);
+    ctx.quadraticCurveTo(bx - 14 * s, by + 5 * s, bx + 28 * s, by + 3 * s);
+    ctx.quadraticCurveTo(bx + 36 * s, by - 2 * s, bx + 39 * s, by - 5 * s);
+    ctx.lineTo(bx - 25 * s, by - 1 * s);
+    ctx.closePath();
+    ctx.fill();
+
+    // Arched bamboo canopy (乌篷)
+    ctx.beginPath();
+    ctx.moveTo(bx - 10 * s, by - 1 * s);
+    ctx.quadraticCurveTo(bx, by - 14 * s, bx + 13 * s, by - 1 * s);
+    ctx.closePath();
+    ctx.fill();
+
+    // Poetic Bamboo-Hatted Boatman (蓑笠翁) standing at the stern gently rowing
+    const ox = bx - 19 * s;
+    const oy = by - 2 * s;
+    ctx.beginPath();
+    ctx.moveTo(ox - 3.5 * s, oy);
+    ctx.lineTo(ox - 1.5 * s, oy - 12 * s);
+    ctx.lineTo(ox + 3.0 * s, oy - 11 * s);
+    ctx.lineTo(ox + 3.5 * s, oy);
+    ctx.closePath();
+    ctx.fill();
+    // Conical bamboo hat (斗笠)
+    ctx.beginPath();
+    ctx.moveTo(ox - 7.5 * s, oy - 12 * s);
+    ctx.lineTo(ox + 0.5 * s, oy - 17 * s);
+    ctx.lineTo(ox + 7.5 * s, oy - 12 * s);
+    ctx.closePath();
+    ctx.fill();
+    // Rowing oar gently dipping in water
+    const rowAng = Math.sin(t * 1.6) * 3.5 * s;
+    ctx.strokeStyle = '#070d16';
+    ctx.lineWidth = 1.15 * s;
+    ctx.beginPath();
+    ctx.moveTo(ox + 1 * s, oy - 7 * s);
+    ctx.lineTo(ox - 14 * s + rowAng, by + 5 * s);
+    ctx.stroke();
+
+    // Bow fishing lantern (一点渔火)
+    const lx = bx + 30 * s;
+    const ly = by - 10 * s;
+    ctx.strokeStyle = 'rgba(20, 28, 38, 0.9)';
+    ctx.lineWidth = 1.0 * s;
+    ctx.beginPath();
+    ctx.moveTo(bx + 24 * s, by - 1 * s);
+    ctx.lineTo(lx, ly - 3 * s);
+    ctx.stroke();
+
+    const g = ctx.createRadialGradient(lx, ly, 0.5 * s, lx, ly, 25 * s);
+    g.addColorStop(0, `rgba(255, 222, 134, ${0.95 * warmFactor * flicker})`);
+    g.addColorStop(0.4, `rgba(255, 130, 45, ${0.42 * warmFactor * flicker})`);
+    g.addColorStop(1, 'rgba(255, 110, 30, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(lx, ly, 25 * s, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffd988';
+    ctx.beginPath();
+    ctx.arc(lx, ly, 2.2 * s, 0, Math.PI * 2);
+    ctx.fill();
+
+    const rg = ctx.createLinearGradient(lx, by + 5 * s, lx, by + 42 * s);
+    rg.addColorStop(0, `rgba(255, 175, 78, ${0.58 * warmFactor * flicker})`);
+    rg.addColorStop(1, 'rgba(255, 140, 40, 0)');
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.ellipse(lx + Math.sin(t * 3.0) * 1.5 * s, by + 19 * s, 3.2 * s, 16 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawFogVeils(dt) {
+    const fogStrength = Math.max(env.fog, env.rain * 0.42, env.snow * 0.30);
+    if (fogStrength < 0.08) return;
+
+    const r = Math.round(135 + env.sunset * 85 + env.day * 55 + env.snow * 50);
+    const g = Math.round(165 + env.sunset * 15 + env.day * 50 + env.snow * 45);
+    const b = Math.round(190 - env.sunset * 35 + env.day * 30 + env.snow * 40);
+
+    ctx.save();
+    for (let i = 0; i < MIST_COUNT; i++) {
+      const m = mistBands[i];
+      m.x = (m.x + dt * m.speed * (0.5 + env.wind)) % 1.4;
+      const cx = (m.x - 0.2) * W;
+      const cy = m.y * H;
+      const rx = m.w * W;
+      const ry = m.h * H;
+      const a = m.alpha * fogStrength * 0.22;
+      const grad = ctx.createRadialGradient(cx, cy, rx * 0.08, cx, cy, rx);
+      grad.addColorStop(0, `rgba(${r},${g},${b},${a})`);
+      grad.addColorStop(0.55, `rgba(${r},${g},${b},${a * 0.40})`);
+      grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      ctx.fillStyle = grad;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(1, ry / Math.max(1, rx));
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function drawWeatherEffects(t, dt) {
+    const s = Math.min(W / 1440, H / 900);
+
+    if (env.storm > 0.3 && t >= nextBoltAt) triggerLightning(t);
+    if (bolt.active > 0.01 && bolt.segs.length > 1) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(205, 228, 255, ${bolt.active * 0.85})`;
+      ctx.shadowColor = 'rgba(130, 185, 255, 0.9)';
+      ctx.shadowBlur = 18 * s;
+      ctx.lineWidth = 2.2 * s;
+      ctx.beginPath();
+      ctx.moveTo(bolt.segs[0][0], bolt.segs[0][1]);
+      for (let i = 1; i < bolt.segs.length; i++) ctx.lineTo(bolt.segs[i][0], bolt.segs[i][1]);
+      ctx.stroke();
+      ctx.restore();
+      bolt.active = Math.max(0, bolt.active - dt * 5.2);
+    }
+
+    if (env.rain > 0.03) {
+      const count = Math.floor(RAIN_COUNT * Math.min(1.0, env.rain * 1.1));
+      const slant = -(0.14 + env.wind * 0.24);
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = 0; i < count; i++) {
+        const d = rainDrops[i];
+        d.y += dt * d.speed * (0.85 + env.storm * 0.45) * d.z;
+        d.x += dt * d.speed * slant * d.z;
+        if (d.y > 1.04) { d.y = -0.04; d.x = Math.random() * 1.25; }
+        if (d.x < -0.1) d.x += 1.2;
+
+        const x0 = d.x * W;
+        const y0 = d.y * H;
+        const len = d.len * s * d.z * (0.8 + env.storm * 0.45);
+        const alpha = (0.14 + d.z * 0.22) * env.rain;
+        ctx.strokeStyle = `rgba(188, 220, 236, ${alpha})`;
+        ctx.lineWidth = (0.65 + d.z * 0.72) * s;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x0 + slant * len * 1.5, y0 + len);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    if (env.snow > 0.03) {
+      const count = Math.floor(SNOW_COUNT * Math.min(1.0, env.snow * 1.1));
+      ctx.save();
+      for (let i = 0; i < count; i++) {
+        const f = snowFlakes[i];
+        f.y += dt * f.speed * f.z;
+        f.x += dt * (Math.sin(t * 0.9 + f.phase) * 0.018 - env.wind * 0.038) * f.z;
+        if (f.y > 1.03) { f.y = -0.03; f.x = Math.random(); }
+        if (f.x < -0.04) f.x += 1.08;
+        if (f.x > 1.04) f.x -= 1.08;
+
+        const sx = f.x * W;
+        const sy = f.y * H;
+        const rad = f.r * s * f.z;
+        const alpha = (0.34 + f.z * 0.50) * env.snow;
+        const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, rad * 1.8);
+        g.addColorStop(0, `rgba(242, 248, 255, ${alpha})`);
+        g.addColorStop(0.55, `rgba(210, 232, 248, ${alpha * 0.5})`);
+        g.addColorStop(1, 'rgba(210, 232, 248, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(sx, sy, rad * 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    const clearAmt = Math.max(0, 1.0 - env.rain * 1.4 - env.snow * 1.4 - env.storm * 2.0);
+    if (clearAmt > 0.08) {
+      // Shooting star on clear starry nights (晴夜流星)
+      if (env.night > 0.55 && env.cloud < 0.45) {
+        if (t >= nextMeteorAt && meteor.active <= 0.01) {
+          meteor.active = 1.0;
+          meteor.x = 0.48 + Math.random() * 0.36;
+          meteor.y = 0.07 + Math.random() * 0.14;
+          meteor.vx = -(0.24 + Math.random() * 0.10);
+          meteor.vy = 0.09 + Math.random() * 0.06;
+          meteor.len = 0.08 + Math.random() * 0.05;
+          nextMeteorAt = t + 11.0 + Math.random() * 9.0;
+        }
+        if (meteor.active > 0.01) {
+          meteor.x += meteor.vx * dt;
+          meteor.y += meteor.vy * dt;
+          meteor.active = Math.max(0, meteor.active - dt * 1.15);
+          const x1 = meteor.x * W, y1 = meteor.y * H;
+          const x0 = (meteor.x - meteor.vx * meteor.len * 3.0) * W;
+          const y0 = (meteor.y - meteor.vy * meteor.len * 3.0) * H;
+          const mg = ctx.createLinearGradient(x1, y1, x0, y0);
+          mg.addColorStop(0, `rgba(235, 246, 255, ${meteor.active * 0.85 * clearAmt})`);
+          mg.addColorStop(0.35, `rgba(165, 212, 248, ${meteor.active * 0.38 * clearAmt})`);
+          mg.addColorStop(1, 'rgba(120, 180, 235, 0)');
+          ctx.save();
+          ctx.strokeStyle = mg;
+          ctx.lineWidth = 1.7 * s;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x0, y0);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Golden fireflies (流萤) at night or drifting petals (落英) by day/sunset
+      ctx.save();
+      for (let i = 0; i < FIREFLY_COUNT; i++) {
+        const p = fireflies[i];
+        p.vx *= 0.982;
+        p.vy *= 0.982;
+        if (Math.abs(p.vx) < 0.004) p.vx += (Math.sin(t * 0.4 + p.phase) * 0.006 - p.vx) * 0.02;
+        p.x = (p.x + dt * (p.vx - env.wind * 0.008) + 1.0) % 1.0;
+        p.y += dt * (p.vy + Math.sin(t * 0.8 + p.phase) * 0.005);
+        if (p.y < 0.36) p.y = 0.88;
+        if (p.y > 0.90) p.y = 0.38;
+
+        const px = p.x * W;
+        const py = p.y * H;
+        const pulse = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(t * 2.2 + p.phase), 2.0);
+        const rad = p.r * s;
+        if (env.night > 0.45) {
+          const g = ctx.createRadialGradient(px, py, 0, px, py, rad * 3.8);
+          g.addColorStop(0, `rgba(255, 236, 158, ${0.85 * pulse * clearAmt})`);
+          g.addColorStop(0.45, `rgba(255, 195, 85, ${0.35 * pulse * clearAmt})`);
+          g.addColorStop(1, 'rgba(255, 180, 60, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(px, py, rad * 3.8, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate(t * 0.9 + p.phase);
+          ctx.fillStyle = env.sunset > 0.45
+            ? `rgba(255, 204, 178, ${0.58 * clearAmt})`
+            : `rgba(245, 228, 232, ${0.52 * clearAmt})`;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, rad * 1.4, rad * 0.72, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+
+      const flockX = ((t * 0.011 + 0.48) % 1.35) - 0.18;
+      const flockY = 0.24 + Math.sin(t * 0.22) * 0.025;
+      ctx.save();
+      ctx.strokeStyle = `rgba(14, 24, 36, ${0.62 * clearAmt})`;
+      ctx.lineWidth = 1.5 * s;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < BIRDS.length; i++) {
+        const b = BIRDS[i];
+        const bx = (flockX + b.ox) * W;
+        const by = (flockY + b.oy) * H;
+        const flap = Math.sin(t * 5.2 + b.phase) * 4.5 * s;
+        const span = 7.5 * s;
+        ctx.beginPath();
+        ctx.moveTo(bx - span, by - flap);
+        ctx.quadraticCurveTo(bx - span * 0.45, by - Math.abs(flap) * 0.6 - 2.2 * s, bx, by);
+        ctx.quadraticCurveTo(bx + span * 0.45, by - Math.abs(flap) * 0.6 - 2.2 * s, bx + span, by - flap);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  // Draw floating Kongming sky lanterns (孔明灯), wishing meteors, and fluttering plum petals
+  function drawInteractiveSkyMagic(t, dt) {
+    const s = Math.min(W / 1440, H / 900);
+
+    // 1. Wishing shooting stars spawned by clicking the night sky
+    if (clickMeteors.length > 0) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = clickMeteors.length - 1; i >= 0; i--) {
+        const m = clickMeteors[i];
+        m.x += m.vx * dt;
+        m.y += m.vy * dt;
+        m.life -= dt * 1.15;
+        if (m.life <= 0.01) { clickMeteors.splice(i, 1); continue; }
+        const x1 = m.x * W, y1 = m.y * H;
+        const x0 = (m.x - m.vx * m.len * 3.1) * W;
+        const y0 = (m.y - m.vy * m.len * 3.1) * H;
+        const mg = ctx.createLinearGradient(x1, y1, x0, y0);
+        mg.addColorStop(0, `rgba(255, 248, 224, ${m.life * 0.92})`);
+        mg.addColorStop(0.35, `rgba(182, 222, 252, ${m.life * 0.42})`);
+        mg.addColorStop(1, 'rgba(120, 180, 235, 0)');
+        ctx.strokeStyle = mg;
+        ctx.lineWidth = 2.0 * s;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x0, y0);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 2. Floating Kongming Sky Lanterns (孔明灯) launched from the cliffside pavilion
+    if (skyLanterns.length > 0) {
+      ctx.save();
+      for (let i = skyLanterns.length - 1; i >= 0; i--) {
+        const l = skyLanterns[i];
+        l.age += dt;
+        l.x += (l.vx - env.wind * 0.012 + Math.sin(t * 0.7 + l.phase) * 0.006) * dt;
+        l.y += l.vy * dt;
+        if (l.age >= l.maxAge || l.y < -0.08) { skyLanterns.splice(i, 1); continue; }
+
+        const fadeIn = Math.min(1.0, l.age / 0.8);
+        const fadeOut = Math.min(1.0, (l.maxAge - l.age) / 3.0);
+        const distShrink = 0.52 + 0.48 * Math.max(0.0, l.y / 0.50);
+        const sc = l.scale * distShrink * s;
+        const lx = l.x * W, ly = l.y * H;
+        const flick = 0.90 + 0.10 * Math.sin(t * 7.5 + l.phase);
+        const alpha = fadeIn * fadeOut;
+
+        // Warm outer halo
+        const aura = ctx.createRadialGradient(lx, ly, 1 * sc, lx, ly, 34 * sc);
+        aura.addColorStop(0, `rgba(255, 212, 118, ${0.58 * alpha * flick})`);
+        aura.addColorStop(0.45, `rgba(248, 128, 42, ${0.22 * alpha * flick})`);
+        aura.addColorStop(1, 'rgba(240, 100, 20, 0)');
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(lx, ly, 34 * sc, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tapered silk lantern silhouette
+        const bodyGrad = ctx.createLinearGradient(lx, ly - 10 * sc, lx, ly + 8 * sc);
+        bodyGrad.addColorStop(0, `rgba(232, 102, 38, ${0.88 * alpha})`);
+        bodyGrad.addColorStop(0.65, `rgba(255, 178, 72, ${0.95 * alpha * flick})`);
+        bodyGrad.addColorStop(1, `rgba(255, 240, 180, ${0.98 * alpha * flick})`);
+        ctx.fillStyle = bodyGrad;
+        ctx.beginPath();
+        ctx.moveTo(lx - 7.5 * sc, ly - 6 * sc);
+        ctx.quadraticCurveTo(lx, ly - 12 * sc, lx + 7.5 * sc, ly - 6 * sc);
+        ctx.lineTo(lx + 4.8 * sc, ly + 7 * sc);
+        ctx.lineTo(lx - 4.8 * sc, ly + 7 * sc);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 3. Fluttering crimson plum blossom petals (落英缤纷)
+    if (clickPetals.length > 0) {
+      ctx.save();
+      for (let i = clickPetals.length - 1; i >= 0; i--) {
+        const p = clickPetals[i];
+        p.age += dt;
+        p.x += (p.vx - env.wind * 0.025 + Math.sin(t * 2.1 + p.phase) * 0.015) * dt;
+        p.y += p.vy * dt;
+        p.rot += p.vrot * dt;
+        if (p.age >= p.maxAge || p.y > 0.96) {
+          if (p.y > 0.66 && p.y <= 0.96 && p.age < p.maxAge) spawnLakeRipple(p.x, p.y, 0.25);
+          clickPetals.splice(i, 1);
+          continue;
+        }
+        const a = Math.min(1.0, (p.maxAge - p.age) / 1.5) * 0.85;
+        ctx.save();
+        ctx.translate(p.x * W, p.y * H);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = `rgba(228, 86, 100, ${a})`;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.size * s, p.size * 0.56 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawInteractiveRipples(dt) {
+    if (clickRipples.length === 0) return;
+    const s = Math.min(W / 1440, H / 900);
+    ctx.save();
+    // Clip cleanly to the ink lake below horizon
+    ctx.beginPath();
+    ctx.rect(0, H * 0.65, W, H * 0.35);
+    ctx.clip();
+    for (let i = clickRipples.length - 1; i >= 0; i--) {
+      const rp = clickRipples[i];
+      rp.age += dt;
+      if (rp.age >= rp.maxAge) {
+        clickRipples.splice(i, 1);
+        continue;
+      }
+      const p = rp.age / rp.maxAge;
+      const ease = 1.0 - Math.pow(1.0 - p, 2.2);
+      const fade = (1.0 - p) * (1.0 - p) * rp.strength;
+      const cx = rp.x * W;
+      const cy = rp.y * H;
+      const nearWarm = Math.abs(rp.x - 0.805) < 0.14 || Math.abs(rp.x - 0.21) < 0.10;
+      const colRgb = nearWarm ? '255, 212, 145' : '195, 228, 242';
+      // 3 nested concentric elliptical water rings lying flat in perspective
+      for (let k = 0; k < 3; k++) {
+        const kp = Math.max(0, ease - k * 0.16);
+        if (kp <= 0.01) continue;
+        const rx = kp * rp.maxR * W;
+        const ry = rx * 0.24; // perspective water foreshortening
+        ctx.strokeStyle = `rgba(${colRgb}, ${(0.42 - k * 0.11) * fade})`;
+        ctx.lineWidth = Math.max(0.6, (1.5 - k * 0.35) * s * (1.0 - p * 0.5));
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawGuofengSeal() {
+    if (!config.showHud) return;
+    const aw = getActiveWeatherState();
+    const s = Math.min(W / 1440, H / 900);
+    const padR = 36 * s;
+    const padB = 74 * s;
+
+    const termStr = config.showSolarTerm ? getCurrentSolarTerm(new Date()) : '';
+    const tempStr = liveWeather.loaded ? (Math.round(liveWeather.temp) + '°C') : '';
+    const parts = [liveWeather.cityLabel];
+    if (termStr) parts.push(termStr);
+    parts.push(aw.label);
+    if (tempStr) parts.push(tempStr);
+    const line1 = parts.join(' · ');
+    const bx = W - padR;
+    const by = H - padB;
+
+    ctx.save();
+    // 100% pure borderless Chinese painting inscription (zero pill box, zero border!)
+    ctx.font = `500 ${Math.round(15.5 * s)}px "KaiTi", "STKaiti", "FangSong", "Microsoft YaHei", serif`;
+    const textW = ctx.measureText(line1).width;
+    const sealSz = 20 * s;
+    const gap = 9 * s;
+    const totalW = sealSz + gap + textW;
+    const startX = bx - totalW;
+    const centerY = by - sealSz * 0.5;
+
+    // Subtle crisp ink drop shadow so floating text & seal stay razor-sharp without any box
+    ctx.shadowColor = 'rgba(2, 6, 12, 0.82)';
+    ctx.shadowBlur = 9 * s;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 1.5 * s;
+
+    // Traditional vermilion square seal stamp (朱红无框小印)
+    const sealX = startX;
+    const sealY = centerY - sealSz * 0.5;
+    ctx.fillStyle = 'rgba(178, 42, 36, 0.90)';
+    ctx.beginPath();
+    ctx.roundRect(sealX, sealY, sealSz, sealSz, 3.2 * s);
+    ctx.fill();
+
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.fillStyle = 'rgba(252, 245, 234, 0.96)';
+    ctx.font = `700 ${Math.round(12 * s)}px "KaiTi", "STKaiti", "SimSun", serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(aw.seal, sealX + sealSz * 0.5, sealY + sealSz * 0.54);
+
+    // Pure borderless floating calligraphy text
+    ctx.shadowColor = 'rgba(2, 6, 12, 0.88)';
+    ctx.shadowBlur = 8 * s;
+    ctx.shadowOffsetY = 1.5 * s;
+    ctx.fillStyle = 'rgba(240, 246, 250, 0.90)';
+    ctx.font = `500 ${Math.round(15.5 * s)}px "KaiTi", "STKaiti", "FangSong", "Microsoft YaHei", serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(line1, sealX + sealSz + gap, centerY + 0.5 * s);
+    ctx.restore();
+  }
+
+  let lastMs = performance.now();
+  let lastDraw = 0;
+  let simTime = simOffset;
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    if (lastDraw > 0 && (now - lastDraw) < 15.8) return; // Smooth 60fps cap on 180Hz display
+    lastDraw = now;
+
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastMs) / 1000.0));
+    lastMs = now;
+    simTime += dt;
+
+    mouseX += (targetX * config.parallax - mouseX) * 0.05;
+    mouseY += (targetY * config.parallax - mouseY) * 0.05;
+
+    const aw = getActiveWeatherState();
+    const at = getActiveTimeWeights();
+    const lerp = Math.min(1.0, dt * 1.4);
+    env.rain   += (aw.rain   - env.rain)   * lerp;
+    env.snow   += (aw.snow   - env.snow)   * lerp;
+    env.fog    += (aw.fog    - env.fog)    * lerp;
+    env.cloud  += (aw.cloud  - env.cloud)  * lerp;
+    env.storm  += (aw.storm  - env.storm)  * lerp;
+    env.wind   += (aw.wind   - env.wind)   * lerp;
+    env.night  += (at.night  - env.night)  * lerp;
+    env.sunset += (at.sunset - env.sunset) * lerp;
+    env.day    += (at.day    - env.day)    * lerp;
+    env.lightning = Math.max(0.0, env.lightning - dt * 4.5);
+    pavClickGlow  = Math.max(0.0, pavClickGlow - dt * 0.85);
+
+    if (gl && glProg) {
+      gl.uniform2f(U.uRes, glCanvas.width, glCanvas.height);
+      gl.uniform1f(U.uTime, simTime);
+      gl.uniform2f(U.uMouse, mouseX, mouseY);
+      gl.uniform1f(U.uRain, env.rain);
+      gl.uniform1f(U.uSnow, env.snow);
+      gl.uniform1f(U.uFog, env.fog);
+      gl.uniform1f(U.uCloud, env.cloud);
+      gl.uniform1f(U.uStorm, env.storm);
+      gl.uniform1f(U.uWind, env.wind);
+      gl.uniform3f(U.uTimeW, env.night, env.sunset, env.day);
+      gl.uniform1f(U.uLightning, env.lightning);
+      gl.uniform1f(U.uMoonPhase, getLunarPhase());
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+    }
+
+    ctx.clearRect(0, 0, W, H);
+    drawFogVeils(dt);
+    drawInteractiveSkyMagic(simTime, dt);
+    drawPavilionScene(simTime);
+    drawInteractiveRipples(dt);
+    drawRiverBoat(simTime);
+    drawLeftBambooReeds(simTime);
+    drawWeatherEffects(simTime, dt);
+    drawGuofengSeal();
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

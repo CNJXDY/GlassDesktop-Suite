@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1.0" />
+<title>Cyber Monolith · 赛博黑曜石方尖碑</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #010308;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+  }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<script>
+(() => {
+  const canvas = document.getElementById('gl');
+  const gl = canvas.getContext('webgl', {
+    alpha: false,
+    antialias: false,
+    depth: false,
+    stencil: false,
+    powerPreference: 'high-performance',
+    preserveDrawingBuffer: false
+  });
+  if (!gl) return;
+
+  const state = {
+    theme: 0,      // 0: Cyber Prism (Ice Cyan + Laser Crimson), 1: Molten Obsidian (Gold + Crimson), 2: Arctic Plasma (Cyan + Violet)
+    speed: 1.0,
+    exposure: 1.05,
+    parallax: 1.0
+  };
+
+  window.livelyPropertyListener = function(name, val) {
+    if (name === 'theme') state.theme = Math.max(0, Math.min(2, Number(val) | 0));
+    else if (name === 'speed') state.speed = Math.max(0.2, Math.min(2.5, Number(val) / 100.0));
+    else if (name === 'exposure') state.exposure = Math.max(0.6, Math.min(1.6, Number(val) / 100.0));
+    else if (name === 'parallax') state.parallax = Math.max(0.0, Math.min(1.8, Number(val) / 100.0));
+  };
+
+  const params = new URLSearchParams(window.location.search);
+  if (params.has('theme')) state.theme = Math.max(0, Math.min(2, Number(params.get('theme')) | 0));
+  const timeOffset = params.has('t') ? Number(params.get('t')) : 0.0;
+
+  let mouseX = 0.0, mouseY = 0.0;
+  let targetX = 0.0, targetY = 0.0;
+  window.addEventListener('mousemove', (e) => {
+    targetX = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 2.0;
+    targetY = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2.0;
+  }, { passive: true });
+
+  const vsSrc = `
+    attribute vec2 aPos;
+    varying vec2 vUv;
+    void main() {
+      vUv = aPos * 0.5 + 0.5;
+      gl_Position = vec4(aPos, 0.0, 1.0);
+    }
+  `;
+
+  const fsSrc = `
+    precision highp float;
+    varying vec2 vUv;
+    uniform vec2 uRes;
+    uniform float uTime;
+    uniform vec2 uMouse;
+    uniform float uTheme;
+    uniform float uExposure;
+
+    #define PI 3.14159265359
+
+    mat2 rot(float a) {
+      float s = sin(a), c = cos(a);
+      return mat2(c, -s, s, c);
+    }
+
+    float hash12(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
+    float hash21(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+    }
+
+    float noise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      float a = hash21(i);
+      float b = hash21(i + vec2(1.0, 0.0));
+      float c = hash21(i + vec2(0.0, 1.0));
+      float d = hash21(i + vec2(1.0, 1.0));
+      return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    }
+
+    float fbm(vec2 p) {
+      float v = 0.0;
+      float amp = 0.5;
+      mat2 m = mat2(0.80, 0.60, -0.60, 0.80);
+      for (int i = 0; i < 4; i++) {
+        v += amp * noise(p);
+        p = m * p * 2.03 + vec2(13.7, 7.3);
+        amp *= 0.5;
+      }
+      return v;
+    }
+
+    // Ridged multifractal for razor-sharp craggy basalt mountains
+    float ridgedFbm(vec2 p) {
+      float v = 0.0;
+      float amp = 0.55;
+      float freq = 1.0;
+      for (int i = 0; i < 4; i++) {
+        float n = 1.0 - abs(noise(p * freq) * 2.0 - 1.0);
+        v += n * n * amp;
+        freq *= 2.15;
+        amp *= 0.48;
+      }
+      return v;
+    }
+
+    void getPalette(out vec3 colPrimary, out vec3 colSecondary, out vec3 colSky) {
+      if (uTheme < 0.5) {
+        // 0: Cyber Prism — Hot Laser Crimson/Amber core + Electric Ice Cyan ring & aurora
+        colPrimary   = vec3(1.00, 0.14, 0.26);
+        colSecondary = vec3(0.04, 0.76, 1.00);
+        colSky       = vec3(0.008, 0.022, 0.052);
+      } else if (uTheme < 1.5) {
+        // 1: Molten Obsidian — Volcanic Gold/Ember + Deep Crimson
+        colPrimary   = vec3(1.00, 0.46, 0.08);
+        colSecondary = vec3(0.92, 0.12, 0.22);
+        colSky       = vec3(0.040, 0.010, 0.018);
+      } else {
+        // 2: Arctic Plasma — Electric Cyan + Royal Ultraviolet
+        colPrimary   = vec3(0.08, 0.90, 1.00);
+        colSecondary = vec3(0.46, 0.18, 1.00);
+        colSky       = vec3(0.014, 0.012, 0.050);
+      }
+    }
+
+    float sdOctahedron(vec3 p, float s) {
+      p = abs(p);
+      float m = p.x + p.y + p.z - s;
+      vec3 q;
+      if (3.0 * p.x < m) q = p.xyz;
+      else if (3.0 * p.y < m) q = p.yzx;
+      else if (3.0 * p.z < m) q = p.zxy;
+      else return m * 0.57735027;
+      float k = clamp(0.5 * (q.z - q.y + s), 0.0, s);
+      return length(vec3(q.x, q.y - s + k, q.z - k));
+    }
+
+    float sdTorus(vec3 p, vec2 t) {
+      vec2 q = vec2(length(p.xz) - t.x, p.y);
+      return length(q) - t.y;
+    }
+
+    // Scene SDF returning vec2(dist, matId)
+    // matId: 1.0 = obsidian monolith, 2.0 = incandescent plasma core, 3.0 = outer cyan ring, 4.0 = inner crimson ring, 5.0 = obsidian needle shards
+    vec2 mapScene(vec3 p, float t) {
+      vec3 c = vec3(0.0, 2.85 + sin(t * 0.68) * 0.15, 0.0);
+      vec3 q = p - c;
+
+      // Monolith rotation
+      vec3 mq = q;
+      mq.xz = rot(t * 0.14 + 0.45) * mq.xz;
+
+      // Sharp, sleek obsidian diamond obelisk (smooth facets, zero ugly banding!)
+      float shell = sdOctahedron(vec3(mq.x, mq.y * 0.48, mq.z), 1.32) * 0.92;
+
+      // Clean diagonal fracture splitting upper & lower obsidian halves
+      float crack = abs(mq.y - 0.14 * mq.x + 0.04 * sin(mq.z * 2.5 + t * 0.8)) - 0.125;
+      float monolith = max(shell, -crack);
+      vec2 res = vec2(monolith, 1.0);
+
+      // Glowing plasma singularity core suspended inside the split
+      vec3 cq = mq;
+      cq.xz = rot(-t * 0.72) * cq.xz;
+      cq.xy = rot(t * 0.45) * cq.xy;
+      float core = sdOctahedron(cq, 0.46 + 0.025 * sin(t * 3.0));
+      if (core < res.x) res = vec2(core, 2.0);
+
+      // Outer razor-thin holographic ring (tilted + rotating)
+      vec3 r1 = q;
+      r1.xy = rot(0.32 + 0.04 * sin(t * 0.42)) * r1.xy;
+      r1.yz = rot(0.26) * r1.yz;
+      r1.xz = rot(t * 0.28) * r1.xz;
+      float dR1 = sdTorus(r1, vec2(3.45, 0.024));
+      if (dR1 < res.x) res = vec2(dR1, 3.0);
+
+      // Inner counter-rotating laser energy ring
+      vec3 r2 = q;
+      r2.xy = rot(-0.48 + 0.05 * cos(t * 0.50)) * r2.xy;
+      r2.yz = rot(-0.34) * r2.yz;
+      r2.xz = rot(-t * 0.44) * r2.xz;
+      float dR2 = sdTorus(r2, vec2(2.32, 0.020));
+      if (dR2 < res.x) res = vec2(dR2, 4.0);
+
+      // Orbiting slender obsidian needle shards (6 sleek needles at wide orbit)
+      vec3 sq = q;
+      sq.xz = rot(-t * 0.11) * sq.xz;
+      float ang = atan(sq.z, sq.x);
+      float sector = PI / 3.0;
+      float idx = floor((ang + 0.5 * sector) / sector);
+      float aLocal = mod(ang + 0.5 * sector, sector) - 0.5 * sector;
+      float rLen = length(sq.xz);
+      float orbitR = 4.35 + sin(idx * 3.7) * 0.45;
+      vec3 sp = vec3(rLen * cos(aLocal) - orbitR, sq.y - sin(idx * 2.3 + t * 0.75) * 0.95, rLen * sin(aLocal));
+      sp.xz = rot(t * 0.35 + idx) * sp.xz;
+      sp.xy = rot(0.18 * sin(idx * 4.1)) * sp.xy;
+      float shard = sdOctahedron(vec3(sp.x * 1.45, sp.y * 0.36, sp.z * 1.45), 0.20) * 0.65;
+      if (shard < res.x) res = vec2(shard, 5.0);
+
+      return res;
+    }
+
+    vec3 calcNormal(vec3 p, float t) {
+      vec2 e = vec2(0.002, 0.0);
+      return normalize(vec3(
+        mapScene(p + e.xyy, t).x - mapScene(p - e.xyy, t).x,
+        mapScene(p + e.yxy, t).x - mapScene(p - e.yxy, t).x,
+        mapScene(p + e.yyx, t).x - mapScene(p - e.yyx, t).x
+      ));
+    }
+
+    // Fine realistic dark-glass ocean waves
+    float waterHeight(vec2 p, float t) {
+      float h = 0.0;
+      vec2 p1 = p * 0.48 + vec2(0.0, t * 0.26);
+      h += (noise(p1) - 0.5) * 0.048;
+      vec2 p2 = rot(0.65) * p * 1.35 + vec2(t * 0.14, -t * 0.34);
+      h += (noise(p2) - 0.5) * 0.022;
+      vec2 p3 = rot(-0.85) * p * 3.4 + vec2(-t * 0.28, t * 0.22);
+      h += (noise(p3) - 0.5) * 0.009;
+      // Expanding subtle energy ripples beneath monolith
+      float dist = length(p);
+      h += sin(dist * 3.6 - t * 2.2) * exp(-dist * 0.24) * 0.020;
+      return h;
+    }
+
+    vec3 waterNormal(vec2 p, float t, float dist) {
+      float eps = 0.035 + dist * 0.003;
+      float hL = waterHeight(p - vec2(eps, 0.0), t);
+      float hR = waterHeight(p + vec2(eps, 0.0), t);
+      float hD = waterHeight(p - vec2(0.0, eps), t);
+      float hU = waterHeight(p + vec2(0.0, eps), t);
+      float atten = 1.0 / (1.0 + dist * 0.055);
+      return normalize(vec3((hL - hR) * atten, 2.0 * eps, (hD - hU) * atten));
+    }
+
+    // Deep abyssal night sky + sharp stars + vertical volumetric aurora curtains + craggy basalt mountains
+    vec3 renderSky(vec3 rd, float t, vec3 colPrimary, vec3 colSecondary, vec3 colSky) {
+      float y = max(rd.y, 0.0);
+      // True deep midnight obsidian gradient (crystal contrast for white widgets)
+      vec3 zenith = vec3(0.0018, 0.0035, 0.0090);
+      vec3 col = mix(colSky, zenith, pow(y, 0.42));
+
+      // Subtle localized atmospheric glow right behind monolith near horizon
+      float centerGlow = exp(-abs(rd.x) * 4.2) * exp(-abs(rd.y - 0.13) * 6.5);
+      col += mix(colSecondary, colPrimary, 0.52) * centerGlow * 0.22;
+      col += colSecondary * exp(-y * 14.0) * 0.09;
+
+      // Multi-layer crisp starfield
+      if (y > 0.03) {
+        for (int s = 0; s < 2; s++) {
+          float sf = float(s);
+          vec2 suv = rd.xz / (y + 0.22) * mix(16.0, 28.0, sf);
+          vec2 gid = floor(suv);
+          vec2 gf = fract(suv) - 0.5;
+          float rnd = hash12(gid + sf * 71.3);
+          if (rnd > mix(0.962, 0.975, sf)) {
+            vec2 off = (vec2(hash12(gid + 11.3), hash12(gid + 47.1)) - 0.5) * 0.65;
+            float d = length(gf - off);
+            float twinkle = 0.6 + 0.4 * sin(t * (1.5 + rnd * 3.5) + rnd * 60.0);
+            float star = smoothstep(mix(0.06, 0.045, sf), 0.0, d) * twinkle * smoothstep(0.03, 0.20, y);
+            vec3 sCol = mix(vec3(0.70, 0.88, 1.0), vec3(1.0, 0.86, 0.78), fract(rnd * 23.7));
+            col += sCol * star * mix(0.85, 0.45, sf);
+          }
+        }
+      }
+
+      // Delicate vertical-curtain volumetric aurora in mid-sky (dimmed cleanly in upper sky)
+      if (y > 0.03 && y < 0.58) {
+        vec2 auv = vec2(rd.x / (y + 0.24), 1.0 / (y + 0.20));
+        float fold = sin(auv.x * 1.45 + t * 0.18 + fbm(auv * 0.55 + vec2(t * 0.05, -t * 0.04)) * 3.2);
+        float curtain = exp(-abs(fold) * 5.8);
+        // Vertical ray striations typical of real auroras
+        float rays = 0.45 + 0.55 * fbm(vec2(auv.x * 7.5 - t * 0.12, auv.y * 0.25));
+        float vMask = smoothstep(0.04, 0.15, y) * smoothstep(0.52, 0.20, y);
+        // Keep top-left GlassClock zone extra clean & dark
+        float calmTopLeft = mix(0.42, 1.0, smoothstep(-0.62, 0.08, rd.x) + smoothstep(0.34, 0.12, y));
+        vec3 aurCol = mix(colSecondary * 0.9, colPrimary * 0.75 + colSecondary * 0.35, smoothstep(0.14, 0.36, y));
+        col += aurCol * curtain * rays * vMask * clamp(calmTopLeft, 0.38, 1.0) * 0.38;
+      }
+
+      // Craggy ridged-multifractal volcanic basalt mountain silhouettes framing a clean V-valley
+      float az = atan(rd.x, rd.z);
+      float valley = smoothstep(0.12, 0.65, abs(az));
+      float farRange = (ridgedFbm(vec2(az * 2.8 + 1.4, 3.1)) * 0.165 + 0.008) * smoothstep(0.06, 0.48, abs(az));
+      float nearRange = (ridgedFbm(vec2(az * 4.4 - 2.7, 7.6)) * 0.195) * valley;
+      float mH = max(farRange, nearRange);
+      if (rd.y < mH + 0.005) {
+        float edge = smoothstep(mH - 0.006, mH, rd.y);
+        float rockMask = smoothstep(mH + 0.0025, mH - 0.0025, rd.y);
+        float baseMist = exp(-max(rd.y, 0.0) * 28.0);
+        vec3 rockCol = mix(vec3(0.0025, 0.004, 0.008), colSky * 0.85, baseMist * 0.75);
+        // Thin razor neon rim light along inner mountain ridges facing the monolith
+        float rim = exp(-abs(az) * 2.6) * edge;
+        rockCol += mix(colSecondary, colPrimary, 0.45) * rim * 0.55;
+        col = mix(col, rockCol, rockMask);
+      }
+
+      return col;
+    }
+
+    // Physically grounded jet-black metallic obsidian shading
+    vec3 shadeObject(vec3 p, vec3 rd, float matId, float t, vec3 colPrimary, vec3 colSecondary, vec3 colSky) {
+      if (matId > 1.5 && matId < 2.5) {
+        // Incandescent plasma singularity core
+        float pulse = 1.85 + 0.35 * sin(t * 3.2 + p.y * 6.0);
+        return mix(colPrimary, vec3(1.0, 0.96, 0.90), 0.58) * pulse * 2.8;
+      }
+      if (matId > 2.5 && matId < 3.5) {
+        // Outer cyan holographic ring with travelling energy waves
+        float a = atan(p.z, p.x);
+        float dash = 0.62 + 0.38 * sin(a * 12.0 - t * 3.2);
+        return mix(colSecondary, vec3(0.90, 0.98, 1.0), 0.30) * (2.4 * dash);
+      }
+      if (matId > 3.5 && matId < 4.5) {
+        // Inner crimson energy ring
+        float a = atan(p.z, p.x);
+        float dash = 0.65 + 0.35 * sin(a * 9.0 + t * 3.8);
+        return mix(colPrimary, vec3(1.0, 0.88, 0.82), 0.28) * (2.5 * dash);
+      }
+
+      // Jet-black polished obsidian crystal (matId 1.0 monolith / 5.0 needles)
+      vec3 n = calcNormal(p, t);
+      vec3 corePos = vec3(0.0, 2.85 + sin(t * 0.68) * 0.15, 0.0);
+      vec3 toCore = corePos - p;
+      float dCore = length(toCore);
+      vec3 lCore = toCore / max(dCore, 0.001);
+
+      vec3 lCyan = normalize(vec3(-0.72, 0.62, -0.30));
+      vec3 lCrim = normalize(vec3(0.68, -0.25, -0.45));
+      float fres = pow(1.0 - max(dot(-rd, n), 0.0), 4.2);
+
+      vec3 hCyan = normalize(lCyan - rd);
+      vec3 hCore = normalize(lCore - rd);
+      float specCyan = pow(max(dot(n, hCyan), 0.0), 72.0);
+      float specCore = pow(max(dot(n, hCore), 0.0), 36.0);
+
+      // Deep dark carbon-obsidian base (NOT pastel grey!)
+      vec3 col = vec3(0.0035, 0.005, 0.009);
+      col += colSecondary * (max(dot(n, lCyan), 0.0) * 0.085 + specCyan * 1.15 + fres * 0.72);
+      col += colPrimary * (max(dot(n, lCrim), 0.0) * 0.055 + specCore * 0.95 / (0.35 + dCore * dCore));
+
+      // Intense inner molten rim bleeding along the monolith's fracture edges
+      if (matId < 1.5) {
+        float crackEdge = exp(-abs(p.y - corePos.y) * 5.8);
+        float microCircuit = smoothstep(0.92, 0.99, sin(p.y * 28.0 + abs(p.x) * 14.0)) * exp(-abs(p.y - corePos.y) * 2.2);
+        col += colPrimary * (crackEdge * 1.45 + microCircuit * 0.35);
+      }
+
+      // Glossy dark environment reflection on black obsidian faces
+      vec3 rEnv = reflect(rd, n);
+      col += renderSky(rEnv, t, colPrimary, colSecondary, colSky) * (0.08 + 0.32 * fres);
+      return col;
+    }
+
+    vec3 traceScene(vec3 ro, vec3 rd, float maxT, float t, int maxSteps, vec3 colPrimary, vec3 colSecondary, vec3 colSky, out float hitDist) {
+      float d = 0.0;
+      vec3 glowAcc = vec3(0.0);
+      hitDist = -1.0;
+
+      vec3 corePos = vec3(0.0, 2.85 + sin(t * 0.68) * 0.15, 0.0);
+
+      for (int i = 0; i < 64; i++) {
+        if (i >= maxSteps) break;
+        vec3 p = ro + rd * d;
+        vec2 h = mapScene(p, t);
+
+        if (h.y > 1.5 && h.y < 2.5) {
+          glowAcc += colPrimary * (0.012 / (0.042 + h.x * h.x * 20.0));
+        } else if (h.y > 2.5 && h.y < 3.5) {
+          glowAcc += colSecondary * (0.0048 / (0.022 + h.x * h.x * 42.0));
+        } else if (h.y > 3.5 && h.y < 4.5) {
+          glowAcc += colPrimary * (0.0045 / (0.022 + h.x * h.x * 42.0));
+        }
+
+        if (h.x < 0.003) {
+          hitDist = d;
+          vec3 objCol = shadeObject(p, rd, h.y, t, colPrimary, colSecondary, colSky);
+          float fog = 1.0 - exp(-d * 0.018);
+          return mix(objCol, colSky, fog) + glowAcc * 0.68;
+        }
+        d += max(h.x * 0.85, 0.02);
+        if (d > maxT) break;
+      }
+
+      // Subtle laser energy beam descending from core to mirror water
+      float denom = dot(rd.xz, rd.xz);
+      if (denom > 1e-5) {
+        float tAxis = clamp(-dot(ro.xz, rd.xz) / denom, 0.0, maxT);
+        vec3 pAxis = ro + rd * tAxis;
+        if (pAxis.y > 0.0 && pAxis.y < corePos.y + 1.8) {
+          float rAxis = length(pAxis.xz);
+          float beam = exp(-rAxis * 6.5) * smoothstep(corePos.y + 1.6, corePos.y - 0.2, pAxis.y);
+          float beamPulse = 0.80 + 0.20 * sin(pAxis.y * 3.0 - t * 3.2);
+          glowAcc += mix(colPrimary, colSecondary, 0.25) * beam * beamPulse * 0.34;
+        }
+      }
+
+      vec3 sky = renderSky(rd, t, colPrimary, colSecondary, colSky);
+      return sky + glowAcc * 0.78;
+    }
+
+    vec3 embersLayer(vec2 uv, float t, vec3 colPrimary, vec3 colSecondary) {
+      vec3 acc = vec3(0.0);
+      for (int layer = 0; layer < 2; layer++) {
+        float fl = float(layer);
+        float scale = mix(11.0, 20.0, fl);
+        vec2 p = uv * scale;
+        p.y -= t * mix(0.45, 0.78, fl);
+        p.x += sin(p.y * 0.6 + t * 0.5 + fl * 3.0) * 0.30;
+        vec2 gid = floor(p);
+        vec2 gf = fract(p) - 0.5;
+        float r = hash12(gid + fl * 91.7);
+        if (r > 0.915) {
+          vec2 jitter = (vec2(hash12(gid + 13.1), hash12(gid + 29.7)) - 0.5) * 0.65;
+          float dist = length(gf - jitter);
+          float rad = mix(0.045, 0.030, fl);
+          float spark = smoothstep(rad, 0.0, dist);
+          float flicker = 0.55 + 0.45 * sin(t * 4.2 + r * 40.0);
+          float yMask = smoothstep(0.36, -0.18, uv.y);
+          vec3 eCol = mix(colPrimary, colSecondary, step(0.96, r));
+          acc += eCol * spark * flicker * yMask * mix(0.70, 0.42, fl);
+        }
+      }
+      return acc;
+    }
+
+    vec3 acesFilm(vec3 x) {
+      const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
+      return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+    }
+
+    void main() {
+      vec2 uv = (gl_FragCoord.xy - 0.5 * uRes.xy) / uRes.y;
+      float t = uTime;
+
+      vec3 colPrimary, colSecondary, colSky;
+      getPalette(colPrimary, colSecondary, colSky);
+
+      // Pulled back framing: full monolith + generous dark sky headroom + dramatic mirror ocean below
+      vec3 ro = vec3(
+        uMouse.x * 1.10 + sin(t * 0.14) * 0.32,
+        2.55 - uMouse.y * 0.35 + cos(t * 0.18) * 0.06,
+        -13.8
+      );
+      vec3 ta = vec3(0.0, 2.25, 0.0);
+      vec3 ww = normalize(ta - ro);
+      vec3 uu = normalize(cross(ww, vec3(0.0, 1.0, 0.0)));
+      vec3 vv = cross(uu, ww);
+      vec3 rd = normalize(uv.x * uu + uv.y * vv + 1.65 * ww);
+
+      float tWater = (rd.y < -0.0008) ? (-ro.y / rd.y) : 1000.0;
+      float maxT = min(tWater, 46.0);
+
+      float hitDist = -1.0;
+      vec3 col = traceScene(ro, rd, maxT, t, 60, colPrimary, colSecondary, colSky, hitDist);
+
+      // Pitch-black mirror obsidian water with crisp neon reflections
+      if (hitDist < 0.0 && rd.y < -0.0008 && tWater < 110.0) {
+        vec3 pW = ro + rd * tWater;
+        vec3 nW = waterNormal(pW.xz, t, tWater);
+        vec3 rRefl = reflect(rd, nW);
+        rRefl.y = max(rRefl.y, 0.003);
+
+        float reflHit = -1.0;
+        vec3 reflCol = traceScene(pW + vec3(0.0, 0.03, 0.0), rRefl, 36.0, t, 38, colPrimary, colSecondary, colSky, reflHit);
+
+        float fres = 0.05 + 0.95 * pow(1.0 - max(dot(-rd, nW), 0.0), 4.6);
+        vec3 deepWater = vec3(0.0012, 0.0024, 0.0060);
+
+        // Focused energy portal ring on water directly below monolith
+        float rCenter = length(pW.xz);
+        float portalRing = exp(-abs(rCenter - 2.15) * 7.5) * 0.72 + exp(-rCenter * 1.45) * 0.45;
+        float ripplePulse = 0.75 + 0.25 * sin(rCenter * 4.2 - t * 2.5);
+        vec3 waterEmit = mix(colPrimary, colSecondary, smoothstep(0.65, 2.25, rCenter)) * portalRing * ripplePulse * 0.65;
+
+        // Sharp shimmering neon specular path across ripples
+        vec3 lCoreW = normalize(vec3(0.0, 2.85, 0.0) - pW);
+        vec3 hW = normalize(lCoreW - rd);
+        float specW = pow(max(dot(nW, hW), 0.0), 128.0);
+        waterEmit += mix(colPrimary, vec3(1.0), 0.42) * specW * 2.2 / (1.0 + tWater * 0.07);
+
+        col = mix(deepWater, reflCol * 0.88, clamp(fres * 1.15, 0.0, 1.0)) + waterEmit;
+
+        // Dark nocturnal horizon blend
+        float hFog = 1.0 - exp(-tWater * 0.018);
+        vec3 horizonCol = mix(colSky, colSecondary * 0.14, exp(-abs(rd.x) * 3.0));
+        col = mix(col, horizonCol, clamp(hFog, 0.0, 0.88));
+      }
+
+      // Subtle horizontal anamorphic sci-fi lens streak from the plasma core
+      vec2 coreScreen = vec2(-uMouse.x * 0.04, 0.055 + uMouse.y * 0.02);
+      vec2 dCoreUv = uv - coreScreen;
+      float anamorphic = exp(-abs(dCoreUv.y) * 58.0) * exp(-abs(dCoreUv.x) * 3.2);
+      col += mix(colPrimary, colSecondary, 0.35) * anamorphic * 0.26;
+
+      // Drifting sparks
+      col += embersLayer(uv, t, colPrimary, colSecondary);
+
+      // Clean dark edge vignette
+      float vig = 1.0 - dot(uv * vec2(0.50, 0.65), uv * vec2(0.50, 0.65));
+      col *= smoothstep(0.05, 0.90, vig);
+
+      // Exposure + ACES filmic tone map + gamma + micro-dither
+      col = acesFilm(col * uExposure);
+      col = pow(col, vec3(1.0 / 2.2));
+      float dither = (hash12(gl_FragCoord.xy + fract(t) * 100.0) - 0.5) / 255.0;
+      gl_FragColor = vec4(col + dither, 1.0);
+    }
+  `;
+
+  function compile(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      console.error('Shader error:', gl.getShaderInfoLog(s));
+      return null;
+    }
+    return s;
+  }
+
+  const vs = compile(gl.VERTEX_SHADER, vsSrc);
+  const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+  if (!vs || !fs) return;
+
+  const prog = gl.createProgram();
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    console.error('Link error:', gl.getProgramInfoLog(prog));
+    return;
+  }
+  gl.useProgram(prog);
+
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]), gl.STATIC_DRAW);
+  const aPos = gl.getAttribLocation(prog, 'aPos');
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+  const uRes = gl.getUniformLocation(prog, 'uRes');
+  const uTime = gl.getUniformLocation(prog, 'uTime');
+  const uMouse = gl.getUniformLocation(prog, 'uMouse');
+  const uTheme = gl.getUniformLocation(prog, 'uTheme');
+  const uExposure = gl.getUniformLocation(prog, 'uExposure');
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.35);
+    const w = Math.max(2, Math.floor(window.innerWidth * dpr));
+    const h = Math.max(2, Math.floor(window.innerHeight * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+      gl.viewport(0, 0, w, h);
+    }
+  }
+  window.addEventListener('resize', resize, { passive: true });
+  resize();
+
+  let lastMs = performance.now();
+  let simTime = timeOffset;
+
+  function frame(now) {
+    const dt = Math.min(0.05, Math.max(0.0, (now - lastMs) / 1000.0));
+    lastMs = now;
+    simTime += dt * state.speed;
+
+    mouseX += (targetX * state.parallax - mouseX) * 0.05;
+    mouseY += (targetY * state.parallax - mouseY) * 0.05;
+
+    gl.uniform2f(uRes, canvas.width, canvas.height);
+    gl.uniform1f(uTime, simTime);
+    gl.uniform2f(uMouse, mouseX, mouseY);
+    gl.uniform1f(uTheme, state.theme);
+    gl.uniform1f(uExposure, state.exposure);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

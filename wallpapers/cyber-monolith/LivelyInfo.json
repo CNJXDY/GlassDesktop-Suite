@@ -1,0 +1,15 @@
+{
+  "AppVersion": "2.2.1.0",
+  "Title": "Cyber Monolith · 赛博黑曜石方尖碑",
+  "Thumbnail": "thumbnail.jpg",
+  "Preview": "preview.jpg",
+  "Desc": "Real-time 60fps WebGL GLSL raymarched levitating obsidian monolith with dual-tone plasma rings, aurora sky, mirror ocean reflections and mouse parallax",
+  "Author": "Antigravity GlassDesktop",
+  "Contact": "",
+  "Type": 1,
+  "FileName": "index.html",
+  "Arguments": "",
+  "IsAbsolutePath": false,
+  "IsCustom": true,
+  "LivelyInfoVersion": 4
+}

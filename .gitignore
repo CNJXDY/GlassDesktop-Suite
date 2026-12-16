@@ -1,0 +1,31 @@
+# Compiled binaries & build outputs (rebuilt cleanly via build.ps1 / CI)
+*.exe
+*.pdb
+*.dll
+bin/
+obj/
+
+# Runtime logs, backups & local layout states
+*.log
+*.bak
+*.reg
+*.pow
+*.dmp
+*.tmp
+clock-layout.json
+pulse-layout.json
+widget-visibility.json
+island-state.txt
+island-message.txt
+island-command.txt
+hide-desktop-icons.flag
+weather-city.json
+_backup_*/
+备份_*/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vs/
+.vscode/
+*.user

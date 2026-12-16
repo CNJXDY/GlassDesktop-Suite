@@ -1,0 +1,36 @@
+{
+  "theme": {
+    "type": "dropdown",
+    "value": 0,
+    "text": "星际配色主题",
+    "items": [
+      "赛博曜蓝 · Cyber Singularity",
+      "星际熔金 · Interstellar Gargantua",
+      "暗夜赤焰 · Obsidian Crimson"
+    ]
+  },
+  "speed": {
+    "type": "slider",
+    "min": 20,
+    "max": 250,
+    "step": 10,
+    "value": 100,
+    "text": "吸积盘旋转速度 (%)"
+  },
+  "exposure": {
+    "type": "slider",
+    "min": 60,
+    "max": 160,
+    "step": 5,
+    "value": 108,
+    "text": "辉光亮度 (%)"
+  },
+  "parallax": {
+    "type": "slider",
+    "min": 0,
+    "max": 180,
+    "step": 10,
+    "value": 100,
+    "text": "鼠标视差强度 (%)"
+  }
+}
