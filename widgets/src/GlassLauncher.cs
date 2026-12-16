@@ -12,7 +12,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("GlassLauncher")]
 [assembly: AssemblyProduct("GlassDesktop Suite")]
-[assembly: AssemblyVersion("2.9.0.0")]
+[assembly: AssemblyVersion("3.0.0.0")]
 
 namespace GlassDesktop
 {
@@ -393,7 +393,7 @@ namespace GlassDesktop
                 }
             }
 
-            string[] names = { "GlassClock", "DynamicIsland", "GlassPulse", "GlassDesk", "Lively", "TranslucentTB" };
+            string[] names = { "GlassClock", "DynamicIsland", "GlassPulse", "GlassNotes", "GlassStats", "GlassFocus", "GlassDesk", "Lively", "TranslucentTB" };
             long beforeBytes = 0, afterBytes = 0;
             foreach (string n in names)
             {
@@ -469,6 +469,21 @@ namespace GlassDesktop
                         LaunchViaExplorer(Path.Combine(BaseDir, "GlassPulse.exe"), "", BaseDir, 1);
                     }
                     break;
+                case "notes":
+                    if (forceRestart) { KillByNames("GlassNotes"); Thread.Sleep(200); }
+                    if (!IsRunning("GlassNotes") && File.Exists(Path.Combine(BaseDir, "GlassNotes.exe")))
+                        LaunchViaExplorer(Path.Combine(BaseDir, "GlassNotes.exe"), "", BaseDir, 1);
+                    break;
+                case "stats":
+                    if (forceRestart) { KillByNames("GlassStats"); Thread.Sleep(200); }
+                    if (!IsRunning("GlassStats") && File.Exists(Path.Combine(BaseDir, "GlassStats.exe")))
+                        LaunchViaExplorer(Path.Combine(BaseDir, "GlassStats.exe"), "", BaseDir, 1);
+                    break;
+                case "focus":
+                    if (forceRestart) { KillByNames("GlassFocus"); Thread.Sleep(200); }
+                    if (!IsRunning("GlassFocus") && File.Exists(Path.Combine(BaseDir, "GlassFocus.exe")))
+                        LaunchViaExplorer(Path.Combine(BaseDir, "GlassFocus.exe"), "", BaseDir, 1);
+                    break;
                 case "dock":
                 case "glassdesk":
                     if (forceRestart) { KillByNames("GlassDesk"); Thread.Sleep(450); }
@@ -487,6 +502,32 @@ namespace GlassDesktop
             }
         }
 
+        private static void ToggleTarget(string key)
+        {
+            key = (key ?? "").ToLowerInvariant();
+            string proc = "";
+            string label = "";
+            switch (key)
+            {
+                case "notes": proc = "GlassNotes"; label = "墨笺便签"; break;
+                case "stats": proc = "GlassStats"; label = "硬件与网速浮标"; break;
+                case "focus": proc = "GlassFocus"; label = "专注番茄钟"; break;
+                case "clock": proc = "GlassClock"; label = "桌面时钟"; break;
+                case "pulse": proc = "GlassPulse"; label = "声媒中枢"; break;
+                default: return;
+            }
+            if (IsRunning(proc))
+            {
+                KillByNames(proc);
+                try { File.WriteAllText(Path.Combine(BaseDir, "island-message.txt"), "桌面工具 · 已关闭" + label, new UTF8Encoding(false)); } catch { }
+            }
+            else
+            {
+                StartTarget(key, false);
+                try { File.WriteAllText(Path.Combine(BaseDir, "island-message.txt"), "桌面工具 · 已开启" + label, new UTF8Encoding(false)); } catch { }
+            }
+        }
+
         private static void StartAll(bool forceRestart)
         {
             StartTarget("lively", forceRestart);
@@ -498,6 +539,10 @@ namespace GlassDesktop
             StartTarget("island", forceRestart);
             Thread.Sleep(200);
             StartTarget("pulse", forceRestart);
+            Thread.Sleep(180);
+            StartTarget("notes", forceRestart);
+            Thread.Sleep(180);
+            StartTarget("stats", forceRestart);
         }
 
         private static bool IconsVisible()
@@ -695,8 +740,11 @@ namespace GlassDesktop
                     if (target == "all") StartAll(false);
                     else StartTarget(target, false);
                     break;
+                case "--toggle":
+                    ToggleTarget(target);
+                    break;
                 case "--stop-all":
-                    KillByNames("GlassClock", "DynamicIsland", "GlassPulse", "GlassHost", "GlassDesk", "Lively", "Lively.Watchdog");
+                    KillByNames("GlassClock", "DynamicIsland", "GlassPulse", "GlassNotes", "GlassStats", "GlassFocus", "GlassHost", "GlassDesk", "Lively", "Lively.Watchdog");
                     ShowTaskbar(true);
                     break;
                 case "--restore-native":

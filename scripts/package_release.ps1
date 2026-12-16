@@ -6,7 +6,7 @@
     .\scripts\package_release.ps1 -Version "2.9.0"
 #>
 param(
-    [string]$Version = '2.9.0'
+    [string]$Version = '3.0.0'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,7 +33,7 @@ Copy-Item (Join-Path $repo 'tools') $stageDir -Recurse -Force
 Copy-Item (Join-Path $repo 'widgets') $stageDir -Recurse -Force
 
 # Remove any stray logs or runtime state files from staged directory
-Get-ChildItem -Path $stageDir -Recurse -File -Include '*.log','*.bak','*.tmp','clock-layout.json','pulse-layout.json','weather-city.json','island-message.txt','island-state.txt' |
+Get-ChildItem -Path $stageDir -Recurse -File -Include '*.log','*.bak','*.tmp','clock-layout.json','pulse-layout.json','notes.json','notes-layout.json','stats-layout.json','focus-layout.json','weather-city.json','island-message.txt','island-state.txt' |
     Remove-Item -Force -ErrorAction SilentlyContinue
 
 Write-Host "`n=== [3/3] Creating ZIP archive and SHA256 checksums ===" -ForegroundColor Cyan
@@ -47,6 +47,9 @@ foreach ($bin in @(
     'widgets\GlassClock.exe',
     'widgets\GlassPulse.exe',
     'widgets\DynamicIsland.exe',
+    'widgets\GlassNotes.exe',
+    'widgets\GlassStats.exe',
+    'widgets\GlassFocus.exe',
     'tools\SmartRamGuard\SmartRamGuard.exe',
     'tools\SmartBrowserRouter\SmartBrowserRouter.exe'
 )) {

@@ -18,7 +18,7 @@ foreach ($wp in @('guofeng-weather','cyber-monolith','obsidian-singularity')) {
 }
 
 Write-Host '[3/4] Deploying GlassWidgets & SmartRamGuard...' -ForegroundColor Cyan
-Stop-Process -Name 'GlassClock','GlassPulse','DynamicIsland' -Force -ErrorAction SilentlyContinue
+Stop-Process -Name 'GlassClock','GlassPulse','DynamicIsland','GlassNotes','GlassStats','GlassFocus' -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 500
 New-Item -ItemType Directory -Path (Join-Path $WidgetsDir 'src') -Force | Out-Null
 Copy-Item (Join-Path $root 'widgets\*.exe') $WidgetsDir -Force
@@ -28,8 +28,8 @@ Copy-Item (Join-Path $root 'tools\SmartRamGuard\SmartRamGuard.exe'),(Join-Path $
 
 Write-Host '[4/4] Relaunching desktop widgets via Explorer broker...' -ForegroundColor Cyan
 $launcher = Join-Path $WidgetsDir 'GlassLauncher.exe'
-foreach ($t in @('clock','island','pulse')) {
+foreach ($t in @('clock','island','pulse','notes','stats')) {
     Start-Process -FilePath $launcher -ArgumentList '--start', $t -Wait
-    Start-Sleep -Milliseconds 250
+    Start-Sleep -Milliseconds 220
 }
 Write-Host '[DONE] Live deployment complete.' -ForegroundColor Green

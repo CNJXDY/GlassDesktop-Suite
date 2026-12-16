@@ -1,5 +1,19 @@
 # Changelog
 
+## [v3.0.0] - 2026-12-16 — Three New Native Zero-Border Desktop Tools (`GlassNotes`, `GlassStats`, `GlassFocus`)
+### Added
+- **`GlassNotes` v3.0 (无边框墨笺 · 桌面便签与待办)**:
+  - Pure zero-border floating moonlight-pearl checklist perched cleanly in the upper-left negative space (`Left=46, Top=52`).
+  - Click bullet/item to toggle done (`○` → `✓`), double-click text to edit inline, hover bottom hairline to quick-add (`Enter` saves to `notes.json`), pin-to-top (`↑`), delete (`×`), collapse to 1-line title, `Ctrl+Scroll` scale, drag & lock, unified dark-ink rounded `ContextMenu`.
+- **`GlassStats` v3.0 (无边框硬件与网速极简浮标 · 原生 NVML 零子进程)**:
+  - Pure zero-border upper-right telemetry ribbon displaying real-time Network Down/Up (`↓ MB/s · ↑ KB/s`), `CPU %`, `RAM Used/Total`, and NVIDIA `GPU Temp / Util / VRAM / Power` via **direct `nvml.dll` P/Invoke** (zero `nvidia-smi.exe` subprocesses, auto-hides GPU line cleanly on non-NVIDIA PCs).
+  - Dynamic thermal/memory warning tint (amber/coral at high load or low RAM); click `RAM` to trigger `SmartRamGuard` gentle trim; click `CPU/GPU` to open Task Manager; 3 display modes (`详显 / 极简两行 / 纯网速`).
+- **`GlassFocus` v3.0 (无边框专注番茄钟 · 按需呼出 · 联动灵动岛)**:
+  - On-demand zero-border Pomodoro countdown (`25m / 45m / 5m / 15m`) with 2px warm-gold progress hairline, hover-revealed controls, click digits to start/pause, native completion chime, and live `DynamicIsland` toast notifications via `island-message.txt`.
+- **Desktop Tools Control Submenu (`桌面工具（开启 / 关闭）▸`)**:
+  - Added to `DynamicIsland` right-click menu with live running indicators (`●` / `○`) backed by `GlassLauncher.exe --toggle notes|stats|focus`.
+  - Updated `SmartRamGuard` Tier 1 & `GlassLauncher` to cover all 6 desktop widgets (`9` native x64 binaries total).
+
 ## [v2.9.0 / Wallpaper v4.3] - 2026-12-16
 ### Added
 - **Direct Wallpaper Picker Submenu (`切换动态壁纸 ▸`)** in both `DynamicIsland` and `GlassClock`: dynamically scans `wallpapers/*/LivelyInfo.json` on menu open, marks the active Lively wallpaper with `● `, and switches to any wallpaper in 1 click.

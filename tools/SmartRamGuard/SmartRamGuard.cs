@@ -44,8 +44,8 @@ namespace SmartRamGuard
         // Tier 1: Always safe desktop/IME processes (never kill, never pause media)
         private static readonly string[] Tier1Targets =
         {
-            "GlassClock", "DynamicIsland", "GlassPulse", "GlassDesk",
-            "Lively", "TranslucentTB", "SogouCloud", "SGTool"
+            "GlassClock", "DynamicIsland", "GlassPulse", "GlassNotes", "GlassStats", "GlassFocus",
+            "GlassDesk", "Lively", "TranslucentTB", "SogouCloud", "SGTool"
         };
 
         // Tier 2: Background heavy apps when Free RAM is low (skips active foreground window PID!)

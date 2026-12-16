@@ -25,7 +25,7 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("DynamicIsland")]
 [assembly: System.Reflection.AssemblyProduct("GlassDesktop Suite")]
-[assembly: System.Reflection.AssemblyVersion("2.9.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.0.0.0")]
 
 namespace GlassDesktop
 {
@@ -1580,6 +1580,9 @@ namespace GlassDesktop
             var miWallpapers = new MenuItem { Header = "切换动态壁纸", Foreground = menu.Foreground, Padding = new Thickness(12, 6, 12, 6) };
             menu.Items.Add(miWallpapers);
 
+            var miTools = new MenuItem { Header = "桌面工具（开启 / 关闭）", Foreground = menu.Foreground, Padding = new Thickness(12, 6, 12, 6) };
+            menu.Items.Add(miTools);
+
             menu.Opened += (s, e) =>
             {
                 PopulateWallpaperSubmenu(miWallpapers, menu.Foreground);
@@ -1591,6 +1594,32 @@ namespace GlassDesktop
                     var ci = new MenuItem { Header = (active ? "● " : "   ") + cName, Foreground = menu.Foreground, Padding = new Thickness(12, 6, 12, 6) };
                     ci.Click += (cs, ce) => SwitchWeatherCity(cName, cLat, cLon);
                     miCity.Items.Add(ci);
+                }
+                miTools.Items.Clear();
+                string[][] tools =
+                {
+                    new[] { "notes", "GlassNotes", "墨笺便签（无边框桌面待办）" },
+                    new[] { "stats", "GlassStats", "硬件与网速浮标（CPU/RAM/GPU）" },
+                    new[] { "focus", "GlassFocus", "专注番茄钟（25m / 45m / 5m）" }
+                };
+                foreach (var t in tools)
+                {
+                    string key = t[0], procName = t[1], label = t[2];
+                    bool on = false;
+                    try
+                    {
+                        var ps = Process.GetProcessesByName(procName);
+                        on = ps.Length > 0;
+                        foreach (var p in ps) { try { p.Dispose(); } catch { } }
+                    }
+                    catch { }
+                    var ti = new MenuItem { Header = (on ? "● " : "○ ") + label, Foreground = menu.Foreground, Padding = new Thickness(12, 6, 12, 6) };
+                    ti.Click += (ts, te) =>
+                    {
+                        if (File.Exists(LauncherExe))
+                            Process.Start(new ProcessStartInfo(LauncherExe, "--toggle " + key) { UseShellExecute = false, CreateNoWindow = true });
+                    };
+                    miTools.Items.Add(ti);
                 }
             };
 

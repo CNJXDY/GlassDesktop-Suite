@@ -15,6 +15,10 @@ dist/
 *.tmp
 clock-layout.json
 pulse-layout.json
+notes.json
+notes-layout.json
+stats-layout.json
+focus-layout.json
 widget-visibility.json
 island-state.txt
 island-message.txt
