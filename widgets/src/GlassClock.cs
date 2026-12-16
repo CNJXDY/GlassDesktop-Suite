@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -16,8 +17,8 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 [assembly: System.Reflection.AssemblyTitle("GlassClock")]
-[assembly: System.Reflection.AssemblyProduct("GlassDesktop macOS Suite")]
-[assembly: System.Reflection.AssemblyVersion("2.7.0.0")]
+[assembly: System.Reflection.AssemblyProduct("GlassDesktop Suite")]
+[assembly: System.Reflection.AssemblyVersion("2.9.0.0")]
 
 namespace GlassDesktop
 {
@@ -494,6 +495,85 @@ namespace GlassDesktop
   </Style>
 </ResourceDictionary>";
 
+        private static string FindWallpapersRoot()
+        {
+            string parentDir = Path.GetDirectoryName(BaseDir) ?? BaseDir;
+            string[] candidates =
+            {
+                Environment.GetEnvironmentVariable("GLASSDESKTOP_WALLPAPERS_DIR"),
+                Path.Combine(parentDir, "wallpapers"),
+                Path.Combine(BaseDir, "wallpapers"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"GlassDesktopSuite\wallpapers")
+            };
+            foreach (string c in candidates) { if (!string.IsNullOrEmpty(c) && Directory.Exists(c)) return c; }
+            return "";
+        }
+
+        private static string GetActiveWallpaperDir()
+        {
+            try
+            {
+                string layout = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Lively Wallpaper\WallpaperLayout.json");
+                if (!File.Exists(layout)) return "";
+                var m = Regex.Match(File.ReadAllText(layout, Encoding.UTF8), "\"LivelyInfoPath\"\\s*:\\s*\"([^\"]+)\"");
+                if (m.Success) return m.Groups[1].Value.Replace(@"\\", @"\").TrimEnd('\\');
+            }
+            catch { }
+            return "";
+        }
+
+        private static string ReadWallpaperTitle(string dir)
+        {
+            try
+            {
+                string info = Path.Combine(dir, "LivelyInfo.json");
+                if (File.Exists(info))
+                {
+                    var m = Regex.Match(File.ReadAllText(info, Encoding.UTF8), "\"Title\"\\s*:\\s*\"([^\"]+)\"");
+                    if (m.Success && !string.IsNullOrWhiteSpace(m.Groups[1].Value)) return m.Groups[1].Value.Trim();
+                }
+            }
+            catch { }
+            return Path.GetFileName(dir);
+        }
+
+        private static void PopulateWallpaperSubmenu(MenuItem parent, Brush fg)
+        {
+            parent.Items.Clear();
+            string wpRoot = FindWallpapersRoot();
+            string active = GetActiveWallpaperDir();
+            if (!string.IsNullOrEmpty(wpRoot) && Directory.Exists(wpRoot))
+            {
+                var dirs = new List<string>();
+                foreach (string d in Directory.GetDirectories(wpRoot))
+                {
+                    if (File.Exists(Path.Combine(d, "LivelyInfo.json"))) dirs.Add(d);
+                }
+                dirs.Sort(StringComparer.OrdinalIgnoreCase);
+                foreach (string d in dirs)
+                {
+                    string folder = d;
+                    bool isCur = string.Equals(folder.TrimEnd('\\'), active, StringComparison.OrdinalIgnoreCase);
+                    string title = ReadWallpaperTitle(folder);
+                    var mi = new MenuItem { Header = (isCur ? "● " : "   ") + title, Padding = new Thickness(12, 6, 12, 6), Foreground = fg };
+                    mi.Click += (s, e) =>
+                    {
+                        if (File.Exists(LauncherExe))
+                            Process.Start(new ProcessStartInfo(LauncherExe, "--set-wallpaper \"" + folder + "\"") { UseShellExecute = false, CreateNoWindow = true });
+                    };
+                    parent.Items.Add(mi);
+                }
+                if (dirs.Count > 0) parent.Items.Add(new Separator());
+            }
+            var miNext = new MenuItem { Header = "切换下一张壁纸", Padding = new Thickness(12, 6, 12, 6), Foreground = fg };
+            miNext.Click += (s, e) =>
+            {
+                if (File.Exists(LauncherExe))
+                    Process.Start(new ProcessStartInfo(LauncherExe, "--next-wallpaper") { UseShellExecute = false, CreateNoWindow = true });
+            };
+            parent.Items.Add(miNext);
+        }
+
         private static ContextMenu BuildContextMenu()
         {
             var menu = new ContextMenu
@@ -562,13 +642,9 @@ namespace GlassDesktop
 
             menu.Items.Add(new Separator());
 
-            var miNextWp = new MenuItem { Header = "切换下一张壁纸", Padding = new Thickness(12, 6, 12, 6), Foreground = menu.Foreground };
-            miNextWp.Click += (s, e) =>
-            {
-                if (File.Exists(LauncherExe))
-                    Process.Start(new ProcessStartInfo(LauncherExe, "--next-wallpaper") { UseShellExecute = false, CreateNoWindow = true });
-            };
-            menu.Items.Add(miNextWp);
+            var miWallpapers = new MenuItem { Header = "切换动态壁纸", Padding = new Thickness(12, 6, 12, 6), Foreground = menu.Foreground };
+            menu.Items.Add(miWallpapers);
+            menu.Opened += (s, e) => PopulateWallpaperSubmenu(miWallpapers, menu.Foreground);
 
             var miCenter = new MenuItem { Header = "重置到屏幕中央", Padding = new Thickness(12, 6, 12, 6), Foreground = menu.Foreground };
             miCenter.Click += (s, e) => { CenterClock(); SaveLayout(); };

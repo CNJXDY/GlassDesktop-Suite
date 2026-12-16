@@ -24,8 +24,8 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("DynamicIsland")]
-[assembly: System.Reflection.AssemblyProduct("GlassDesktop macOS Suite")]
-[assembly: System.Reflection.AssemblyVersion("2.8.0.0")]
+[assembly: System.Reflection.AssemblyProduct("GlassDesktop Suite")]
+[assembly: System.Reflection.AssemblyVersion("2.9.0.0")]
 
 namespace GlassDesktop
 {
@@ -166,6 +166,7 @@ namespace GlassDesktop
         private static readonly DateTime _startupTime = DateTime.Now;
         private static DateTime _lastWeather = DateTime.MinValue;
         private static bool _weatherFetching = false;
+        private static string _currentCityName = "长沙";
         private static string _weatherShortSummary = "天气同步中";
         private static int _lastCpuPct = 0;
         private static string _lastRamSummary = "--";
@@ -1044,6 +1045,7 @@ namespace GlassDesktop
                         }
                     }
                     catch { }
+                    _currentCityName = cityLabel;
                     var req = (HttpWebRequest)WebRequest.Create(string.Format(
                         "https://api.open-meteo.com/v1/forecast?latitude={0}&longitude={1}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m&timezone=auto",
                         lat, lon));
@@ -1386,6 +1388,138 @@ namespace GlassDesktop
   </Style>
 </ResourceDictionary>";
 
+        private static string FindEverythingExe()
+        {
+            string[] candidates =
+            {
+                @"C:\Program Files\Everything\Everything.exe",
+                @"C:\Program Files (x86)\Everything\Everything.exe",
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\Everything\Everything.exe")
+            };
+            foreach (string c in candidates) { if (File.Exists(c)) return c; }
+            return "";
+        }
+
+        private static string FindWallpapersRoot()
+        {
+            string parentDir = Path.GetDirectoryName(BaseDir) ?? BaseDir;
+            string[] candidates =
+            {
+                Environment.GetEnvironmentVariable("GLASSDESKTOP_WALLPAPERS_DIR"),
+                Path.Combine(parentDir, "wallpapers"),
+                Path.Combine(BaseDir, "wallpapers"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"GlassDesktopSuite\wallpapers")
+            };
+            foreach (string c in candidates) { if (!string.IsNullOrEmpty(c) && Directory.Exists(c)) return c; }
+            return "";
+        }
+
+        private static string GetActiveWallpaperDir()
+        {
+            try
+            {
+                string layout = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Lively Wallpaper\WallpaperLayout.json");
+                if (!File.Exists(layout)) return "";
+                string raw = File.ReadAllText(layout, Encoding.UTF8);
+                var m = Regex.Match(raw, "\"LivelyInfoPath\"\\s*:\\s*\"([^\"]+)\"");
+                if (m.Success) return m.Groups[1].Value.Replace(@"\\", @"\").TrimEnd('\\');
+            }
+            catch { }
+            return "";
+        }
+
+        private static string ReadWallpaperTitle(string dir)
+        {
+            try
+            {
+                string info = Path.Combine(dir, "LivelyInfo.json");
+                if (File.Exists(info))
+                {
+                    var m = Regex.Match(File.ReadAllText(info, Encoding.UTF8), "\"Title\"\\s*:\\s*\"([^\"]+)\"");
+                    if (m.Success && !string.IsNullOrWhiteSpace(m.Groups[1].Value)) return m.Groups[1].Value.Trim();
+                }
+            }
+            catch { }
+            return Path.GetFileName(dir);
+        }
+
+        private static void PopulateWallpaperSubmenu(MenuItem parent, Brush fg)
+        {
+            parent.Items.Clear();
+            string wpRoot = FindWallpapersRoot();
+            string active = GetActiveWallpaperDir();
+            if (!string.IsNullOrEmpty(wpRoot) && Directory.Exists(wpRoot))
+            {
+                var dirs = new List<string>();
+                foreach (string d in Directory.GetDirectories(wpRoot))
+                {
+                    if (File.Exists(Path.Combine(d, "LivelyInfo.json"))) dirs.Add(d);
+                }
+                dirs.Sort(StringComparer.OrdinalIgnoreCase);
+                foreach (string d in dirs)
+                {
+                    string folder = d;
+                    bool isCur = string.Equals(folder.TrimEnd('\\'), active, StringComparison.OrdinalIgnoreCase);
+                    string title = ReadWallpaperTitle(folder);
+                    var mi = new MenuItem { Header = (isCur ? "● " : "   ") + title, Foreground = fg, Padding = new Thickness(12, 6, 12, 6) };
+                    mi.Click += (s, e) =>
+                    {
+                        if (File.Exists(LauncherExe))
+                            Process.Start(new ProcessStartInfo(LauncherExe, "--set-wallpaper \"" + folder + "\"") { UseShellExecute = false, CreateNoWindow = true });
+                    };
+                    parent.Items.Add(mi);
+                }
+                if (dirs.Count > 0) parent.Items.Add(new Separator());
+            }
+            var miNext = new MenuItem { Header = "切换下一张壁纸", Foreground = fg, Padding = new Thickness(12, 6, 12, 6) };
+            miNext.Click += (s, e) =>
+            {
+                if (File.Exists(LauncherExe))
+                    Process.Start(new ProcessStartInfo(LauncherExe, "--next-wallpaper") { UseShellExecute = false, CreateNoWindow = true });
+            };
+            parent.Items.Add(miNext);
+        }
+
+        private static readonly string[][] PresetCities =
+        {
+            new[] { "长沙", "28.2282", "112.9388" },
+            new[] { "北京", "39.9042", "116.4074" },
+            new[] { "上海", "31.2304", "121.4737" },
+            new[] { "广州", "23.1291", "113.2644" },
+            new[] { "深圳", "22.5431", "114.0579" },
+            new[] { "杭州", "30.2741", "120.1551" },
+            new[] { "成都", "30.5728", "104.0668" },
+            new[] { "武汉", "30.5928", "114.3055" },
+            new[] { "西安", "34.3416", "108.9398" },
+            new[] { "南京", "32.0603", "118.7969" },
+            new[] { "重庆", "29.5630", "106.5516" },
+            new[] { "苏州", "31.2989", "120.5853" },
+            new[] { "厦门", "24.4798", "118.0894" },
+            new[] { "青岛", "36.0671", "120.3826" }
+        };
+
+        private static void SwitchWeatherCity(string city, string lat, string lon)
+        {
+            try
+            {
+                string json = string.Format("{{\"city\":\"{0}\",\"lat\":{1},\"lon\":{2}}}", city, lat, lon);
+                File.WriteAllText(WeatherCityPath, json, new UTF8Encoding(false));
+            }
+            catch { }
+            _currentCityName = city;
+            _lastWeather = DateTime.MinValue;
+            UpdateWeatherAsync();
+            ShowToast("气象城市已切换", city + " · 正在同步灵动岛与国风壁纸");
+            if (File.Exists(LauncherExe))
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo(LauncherExe, "--set-prop city=" + city + " \"气象城市 · " + city + "\"") { UseShellExecute = false, CreateNoWindow = true });
+                }
+                catch { }
+            }
+        }
+
         private static ContextMenu BuildContextMenu()
         {
             var menu = new ContextMenu
@@ -1412,8 +1546,9 @@ namespace GlassDesktop
             add("切换声音输出设备 (耳机 / 扬声器)", (s, e) => MediaHub.OpenSoundSettings());
             add("打开 Everything 全盘秒搜 (Alt+Space)", (s, e) =>
             {
-                const string ev = @"C:\Program Files\Everything\Everything.exe";
-                if (File.Exists(ev)) Process.Start(new ProcessStartInfo(ev) { UseShellExecute = true });
+                string ev = FindEverythingExe();
+                if (!string.IsNullOrEmpty(ev)) Process.Start(new ProcessStartInfo(ev) { UseShellExecute = true });
+                else ShowToast("秒搜", "未检测到 Everything，可安装后按 Alt+Space 呼出");
             });
             var miGf = new MenuItem { Header = "国风画卷 · 切换天气/天色", Foreground = menu.Foreground, Padding = new Thickness(12, 6, 12, 6) };
             Action<string, string, string> addGf = (hdr, prop, toast) =>
@@ -1438,11 +1573,27 @@ namespace GlassDesktop
             addGf("天色：落霞孤鹜", "timeMode=2", "落霞孤鹜");
             addGf("天色：青绿晨曦", "timeMode=3", "青绿晨曦");
             menu.Items.Add(miGf);
-            add("切换下一张壁纸", (s, e) =>
+
+            var miCity = new MenuItem { Header = "实时气象城市（双端联动）", Foreground = menu.Foreground, Padding = new Thickness(12, 6, 12, 6) };
+            menu.Items.Add(miCity);
+
+            var miWallpapers = new MenuItem { Header = "切换动态壁纸", Foreground = menu.Foreground, Padding = new Thickness(12, 6, 12, 6) };
+            menu.Items.Add(miWallpapers);
+
+            menu.Opened += (s, e) =>
             {
-                if (File.Exists(LauncherExe))
-                    Process.Start(new ProcessStartInfo(LauncherExe, "--next-wallpaper") { UseShellExecute = false, CreateNoWindow = true });
-            });
+                PopulateWallpaperSubmenu(miWallpapers, menu.Foreground);
+                miCity.Items.Clear();
+                foreach (var c in PresetCities)
+                {
+                    string cName = c[0], cLat = c[1], cLon = c[2];
+                    bool active = string.Equals(_currentCityName, cName, StringComparison.OrdinalIgnoreCase);
+                    var ci = new MenuItem { Header = (active ? "● " : "   ") + cName, Foreground = menu.Foreground, Padding = new Thickness(12, 6, 12, 6) };
+                    ci.Click += (cs, ce) => SwitchWeatherCity(cName, cLat, cLon);
+                    miCity.Items.Add(ci);
+                }
+            };
+
             add("一键释放小组件内存", (s, e) =>
             {
                 if (File.Exists(LauncherExe))
@@ -1672,7 +1823,7 @@ namespace GlassDesktop
                     {
                         _lastWeather = DateTime.MinValue;
                         UpdateWeatherAsync();
-                        ShowToast("长沙实时天气", "正在同步最新气象数据…");
+                        ShowToast(_currentCityName + "实时天气", "正在同步最新气象数据…");
                         e.Handled = true;
                     };
                 }
@@ -1688,8 +1839,9 @@ namespace GlassDesktop
                 {
                     _btnSearch.Click += (s, e) =>
                     {
-                        const string ev = @"C:\Program Files\Everything\Everything.exe";
-                        if (File.Exists(ev)) Process.Start(new ProcessStartInfo(ev) { UseShellExecute = true });
+                        string ev = FindEverythingExe();
+                        if (!string.IsNullOrEmpty(ev)) Process.Start(new ProcessStartInfo(ev) { UseShellExecute = true });
+                        else ShowToast("秒搜", "未检测到 Everything，可安装后按 Alt+Space 呼出");
                     };
                 }
                 _btnMessage.Click += (s, e) =>

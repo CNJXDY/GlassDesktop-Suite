@@ -37,12 +37,12 @@ GlassDesktop-Suite/
 │   ├── guofeng-weather/        # 烟雨青山：实时天气/昼夜/节气/月相/孔明灯/流星/湖面涟漪
 │   ├── cyber-monolith/         # 赛博黑曜石方尖碑：双色全息环 + 镜面黑海 + 3 套配色
 │   └── obsidian-singularity/   # 星际黑洞视界：相对论吸积盘光线弯曲 + 鼠标视差
-├── widgets/                    # 原生 x64 无边框 WPF 桌面三件套 (v2.8，合计 ~62 MB)
+├── widgets/                    # 原生 x64 无边框 WPF 桌面三件套 (v2.9，合计 ~62 MB)
 │   └── src/
-│       ├── GlassClock.cs       # 无边框时钟：农历、国风雅句（双击换句）、Ctrl+滚轮缩放、磁吸居中、右键直切天气
+│       ├── GlassClock.cs       # 无边框时钟：农历、国风雅句（双击换句）、Ctrl+滚轮缩放、磁吸居中、直选壁纸与天色
 │       ├── GlassPulse.cs       # 无边框声媒中枢：Core Audio COM 主音量/静音、Folia+SMTC 双通道、频谱平滑回落
-│       ├── DynamicIsland.cs    # 无边框灵动中枢：145ms 防误触悬停、可点击天气/系统磁贴、一键「意境」/「秒搜」
-│       ├── GlassLauncher.cs    # Explorer Broker 真实桌面拉起器 + Lively setprop 实时桥接
+│       ├── DynamicIsland.cs    # 无边框灵动中枢：145ms 防误触悬停、直选壁纸、14 城双端气象联动、一键「意境」/「秒搜」
+│       ├── GlassLauncher.cs    # Explorer Broker 真实桌面拉起器 + Lively 自动发现与 setprop 实时桥接
 │       └── MediaHub.cs         # 原生 Core Audio COM + WinRT SMTC 媒体聚合引擎
 ├── tools/
 │   ├── SmartRamGuard/          # 8.7 KB 零常驻内存 16GB 温和内存守护（自动跳过活动窗口与游戏进程）
@@ -73,11 +73,18 @@ Windows 10/11 自带 `.NET Framework 4.8` 编译器 `csc.exe`，直接在仓库�
 - `tools\SmartRamGuard\SmartRamGuard.exe`
 - `tools\SmartBrowserRouter\SmartBrowserRouter.exe`
 
-### 2. 部署到本机实时桌面
+### 2. 部署到本机实时桌面并设置开机自启
 ```powershell
+# 全量验证（JSON 校验 + 6 个 x64 二进制编译 + 路由自测 + 隐私审计）
+.\scripts\verify_all.ps1
+
+# 部署到本地桌面并拉起全部无边框小组件
 .\scripts\deploy_to_live.ps1
+
+# 可选：注册开机静默自启（支持 -Uninstall 一键取消）
+.\scripts\install_startup.ps1
 ```
-如需自定义部署目录，可传入 `-WidgetsDir`、`-WallpapersDir`、`-RamGuardDir` 参数。
+如需自定义部署目录，可传入 `-WidgetsDir`、`-WallpapersDir`、`-RamGuardDir` 参数；不想本地编译也可直接前往右侧 **Releases** 下载已编译好的便携压缩包。
 
 ### 3. 导入 Lively 动态壁纸
 打开 **Lively Wallpaper** → 添加壁纸 → 分别选择 `wallpapers\guofeng-weather\index.html`（或其他两套目录）即可；在 Lively「自定义」中可修改实时天气城市（内置 40+ 中国主要城市精准坐标，其他城市自动在线解析）。
@@ -104,9 +111,9 @@ Windows 10/11 自带 `.NET Framework 4.8` 编译器 `csc.exe`，直接在仓库�
 | 位置 / 快捷键 | 交互效果 |
 | :--- | :--- |
 | 点击国风壁纸 **古亭 / 夜空 / 红梅 / 湖面** | 放飞孔明灯 / 划过许愿流星 / 红梅落英 / 三层水墨涟漪 |
-| 时钟 **双击** / **`Ctrl + 滚轮`** / **右键** | 切换古风雅句 / 居中无级缩放 / 直切壁纸天气与昼夜 |
+| 时钟 **双击** / **`Ctrl + 滚轮`** / **右键** | 切换古风雅句 / 居中无级缩放 / **直选壁纸**与国风天气昼夜 |
 | 音乐条 **滚轮** / **悬停音量线** / **点设备名** | 调主音量（暖金脉冲反馈）/ 细线微加粗拖动 / 切换扬声器耳机 |
-| 灵动岛 **悬停 145ms** / **点天气区** / **点系统区** | 防误触平滑展开 / 强制刷新实时气象 / 一键任务管理器 |
+| 灵动岛 **悬停 145ms** / **右键** / **点天气·系统区** | 防误触展开 / **直选壁纸 & 14 城双端气象联动** / 刷新天气·任务管理器 |
 | 全局 **`Alt + Space`**（配合 Everything） | 毫秒级呼出全盘搜索，`Esc` 隐回托盘 |
 | PowerShell 输入 `ram` / `wp-rain` / `wp-snow` / `wp-auto` | 终端一键整理内存或实时切换国风壁纸天气 |
 

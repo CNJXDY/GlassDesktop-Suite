@@ -11,8 +11,8 @@ using System.Threading;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("GlassLauncher")]
-[assembly: AssemblyProduct("GlassDesktop macOS Suite")]
-[assembly: AssemblyVersion("2.2.0.0")]
+[assembly: AssemblyProduct("GlassDesktop Suite")]
+[assembly: AssemblyVersion("2.9.0.0")]
 
 namespace GlassDesktop
 {
@@ -346,7 +346,8 @@ namespace GlassDesktop
                 LaunchViaExplorer(livelyExe, "", LivelyDir, 1);
                 Thread.Sleep(2200);
             }
-            string arg = "setprop --property " + propAssign;
+            string safeAssign = propAssign.IndexOf(' ') >= 0 ? ("\"" + propAssign + "\"") : propAssign;
+            string arg = "setprop --property " + safeAssign;
             LaunchViaExplorer(livelyExe, arg, LivelyDir, 0);
             Log("set-prop: " + propAssign);
             if (!string.IsNullOrEmpty(label))

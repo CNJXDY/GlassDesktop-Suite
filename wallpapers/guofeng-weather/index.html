@@ -87,12 +87,12 @@
     loaded: false
   };
 
-  // Instant restore from localStorage to prevent any startup flash before API replies
+  // Instant restore from localStorage only when cached city matches active city
   try {
     const raw = localStorage.getItem(CACHE_KEY);
     if (raw) {
       const saved = JSON.parse(raw);
-      if (saved && saved.cityLabel && typeof saved.temp === 'number') {
+      if (saved && saved.cityLabel === config.city && typeof saved.temp === 'number') {
         Object.assign(liveWeather, saved);
         liveWeather.loaded = true;
       }
@@ -281,6 +281,7 @@
       const s = String(val || '').trim();
       if (s && s !== config.city) {
         config.city = s;
+        liveWeather.cityLabel = s.replace(/市$/, '');
         resolveCityAndFetch();
       }
     } else if (name === 'weatherMode') {

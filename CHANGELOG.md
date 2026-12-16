@@ -1,5 +1,19 @@
 # Changelog
 
+## [v2.9.0 / Wallpaper v4.3] - 2026-12-16
+### Added
+- **Direct Wallpaper Picker Submenu (`切换动态壁纸 ▸`)** in both `DynamicIsland` and `GlassClock`: dynamically scans `wallpapers/*/LivelyInfo.json` on menu open, marks the active Lively wallpaper with `● `, and switches to any wallpaper in 1 click.
+- **Dual-Sync Weather City Switcher (`实时气象城市（双端联动）▸`)** in `DynamicIsland`: 14 built-in Chinese cities (`长沙 / 北京 / 上海 / 广州 / 深圳 / 杭州 / 成都 / 武汉 / 西安 / 南京 / 重庆 / 苏州 / 厦门 / 青岛`); 1 click updates `weather-city.json`, refreshes `DynamicIsland`, and dispatches `--set-prop city=<城市>` to sync the live Guofeng wallpaper simultaneously.
+- **Engineering & Release Scripts**:
+  - `scripts/verify_all.ps1`: 1-command JSON validation, full 6-binary x64 build, `SmartBrowserRouter --test`, and privacy/portability audit.
+  - `scripts/install_startup.ps1`: portable Windows login auto-start installer with `-Uninstall` rollback.
+  - `scripts/package_release.ps1`: reproducible portable GitHub Release `.zip` + `SHA256SUMS.txt` packager.
+
+### Improved
+- **`guofeng-weather` v4.3**: startup `localStorage` cache restore now verifies `saved.cityLabel === config.city` to avoid stale-city flash after switching cities, and immediately updates the bottom-right calligraphy seal city label on `livelyPropertyListener('city', ...)`.
+- **`DynamicIsland` v2.9**: dynamic `FindEverythingExe()` discovery with graceful toast fallback when Everything is not installed; weather refresh toast now reflects the active city name.
+- **`GlassLauncher` v2.9**: safely quotes `setprop --property` assignments containing spaces.
+
 ## [v2.8.0 / Wallpaper v4.2] - 2026-12-16
 ### Added
 - **Guofeng Live-Weather Wallpaper v4.2 (`guofeng-weather`)**:

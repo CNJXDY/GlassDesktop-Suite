@@ -4,6 +4,7 @@
 *.dll
 bin/
 obj/
+dist/
 
 # Runtime logs, backups & local layout states
 *.log
