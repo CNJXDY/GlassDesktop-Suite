@@ -25,7 +25,7 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("DynamicIsland")]
 [assembly: System.Reflection.AssemblyProduct("GlassDesktop Suite")]
-[assembly: System.Reflection.AssemblyVersion("3.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.1.0.0")]
 
 namespace GlassDesktop
 {
@@ -1550,6 +1550,11 @@ namespace GlassDesktop
                 if (!string.IsNullOrEmpty(ev)) Process.Start(new ProcessStartInfo(ev) { UseShellExecute = true });
                 else ShowToast("秒搜", "未检测到 Everything，可安装后按 Alt+Space 呼出");
             });
+            add("打开墨匣剪贴板 (Alt+Shift+V)", (s, e) =>
+            {
+                if (File.Exists(LauncherExe))
+                    Process.Start(new ProcessStartInfo(LauncherExe, "--clip") { UseShellExecute = false, CreateNoWindow = true });
+            });
             var miGf = new MenuItem { Header = "国风画卷 · 切换天气/天色", Foreground = menu.Foreground, Padding = new Thickness(12, 6, 12, 6) };
             Action<string, string, string> addGf = (hdr, prop, toast) =>
             {
@@ -1600,6 +1605,7 @@ namespace GlassDesktop
                 {
                     new[] { "notes", "GlassNotes", "墨笺便签（无边框桌面待办）" },
                     new[] { "stats", "GlassStats", "硬件与网速浮标（CPU/RAM/GPU）" },
+                    new[] { "clip",  "GlassClip",  "墨匣剪贴板（Alt+Shift+V 历史与置顶）" },
                     new[] { "focus", "GlassFocus", "专注番茄钟（25m / 45m / 5m）" }
                 };
                 foreach (var t in tools)

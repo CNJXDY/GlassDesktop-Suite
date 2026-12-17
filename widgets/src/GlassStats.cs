@@ -17,7 +17,7 @@ using System.Windows.Threading;
 
 [assembly: System.Reflection.AssemblyTitle("GlassStats")]
 [assembly: System.Reflection.AssemblyProduct("GlassDesktop Suite")]
-[assembly: System.Reflection.AssemblyVersion("3.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.1.0.0")]
 
 namespace GlassDesktop
 {
@@ -132,6 +132,8 @@ namespace GlassDesktop
         private static bool _locked = false;
         private static double _scale = 1.0;
         private static string _mode = "detailed"; // detailed | compact | netonly
+        private static double _rightAnchor = -1;
+        private static bool _dragging = false;
         private static ulong _prevIdle, _prevKernel, _prevUser;
         private static long _prevRx = -1, _prevTx = -1;
         private static DateTime _prevNetUtc = DateTime.MinValue;
@@ -391,6 +393,7 @@ namespace GlassDesktop
             double w = _window.ActualWidth > 40 ? _window.ActualWidth : 285;
             _window.Left = Math.Round(waW - w - 42, 1);
             _window.Top  = 46;
+            _rightAnchor = Math.Round(_window.Left + w, 1);
         }
 
         private static void ApplyScale()
@@ -419,8 +422,10 @@ namespace GlassDesktop
                 ApplyScale();
                 double waW = SystemParameters.WorkArea.Width;
                 double waH = SystemParameters.WorkArea.Height;
-                _window.Left = Math.Max(8, Math.Min(waW - 120, num("Left", _window.Left)));
-                _window.Top  = Math.Max(8, Math.Min(waH - 60,  num("Top", 46)));
+                _window.Left = Math.Max(0, Math.Min(waW - 120, num("Left", _window.Left)));
+                _window.Top  = Math.Max(0, Math.Min(waH - 60,  num("Top", 46)));
+                double savedRight = num("RightAnchor", -1);
+                _rightAnchor = savedRight > 120 ? Math.Min(waW, savedRight) : -1;
             }
             catch { }
         }
@@ -429,9 +434,15 @@ namespace GlassDesktop
         {
             try
             {
+                double waW = SystemParameters.WorkArea.Width;
+                double curW = _window.ActualWidth;
+                if (curW > 40 && (_window.Left + curW * 0.5) > waW * 0.5)
+                    _rightAnchor = Math.Round(_window.Left + curW, 1);
+                else if (curW > 40)
+                    _rightAnchor = -1;
                 string json = string.Format(CultureInfo.InvariantCulture,
-                    "{{\"Left\":{0:0.0},\"Top\":{1:0.0},\"Scale\":{2:0.00},\"Mode\":\"{3}\",\"Locked\":{4}}}",
-                    _window.Left, _window.Top, _scale, _mode, _locked ? "true" : "false");
+                    "{{\"Left\":{0:0.0},\"Top\":{1:0.0},\"RightAnchor\":{2:0.0},\"Scale\":{3:0.00},\"Mode\":\"{4}\",\"Locked\":{5}}}",
+                    _window.Left, _window.Top, _rightAnchor, _scale, _mode, _locked ? "true" : "false");
                 File.WriteAllText(LayoutPath, json, new UTF8Encoding(false));
             }
             catch { }
@@ -538,16 +549,26 @@ namespace GlassDesktop
                     _cpuText.MouseLeftButtonUp += openTm;
                     _gpuText.MouseLeftButtonUp += openTm;
 
+                    _window.SizeChanged += (s, e) =>
+                    {
+                        if (_dragging || _rightAnchor <= 120 || e.NewSize.Width <= 40) return;
+                        double waW = SystemParameters.WorkArea.Width;
+                        double nextLeft = Math.Max(0, Math.Min(waW - e.NewSize.Width, Math.Round(_rightAnchor - e.NewSize.Width, 1)));
+                        if (Math.Abs(_window.Left - nextLeft) >= 0.5) _window.Left = nextLeft;
+                    };
+
                     _window.MouseLeftButtonDown += (s, e) =>
                     {
                         if (_locked) return;
                         if (ReferenceEquals(e.OriginalSource, _ramText) || ReferenceEquals(e.OriginalSource, _cpuText) || ReferenceEquals(e.OriginalSource, _gpuText)) return;
                         try
                         {
+                            _dragging = true;
                             _window.DragMove();
+                            _dragging = false;
                             SaveLayout();
                         }
-                        catch { }
+                        catch { _dragging = false; }
                     };
 
                     _window.PreviewMouseWheel += (s, e) =>
@@ -579,6 +600,11 @@ namespace GlassDesktop
                     _window.ContentRendered += (s, e) =>
                     {
                         if (!File.Exists(LayoutPath)) { ResetPosition(); SaveLayout(); }
+                        else if (_rightAnchor <= 0 && _window.ActualWidth > 40 && (_window.Left + _window.ActualWidth * 0.5) > SystemParameters.WorkArea.Width * 0.5)
+                        {
+                            _rightAnchor = Math.Round(_window.Left + _window.ActualWidth, 1);
+                            SaveLayout();
+                        }
                         TrimWorkingSet(true);
                     };
 

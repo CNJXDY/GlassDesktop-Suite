@@ -1,5 +1,19 @@
 # Changelog
 
+## [v3.1.0] - 2026-12-17 — GlassClip Clipboard Hub, Zero-Jitter Stats Anchor, Tool Auto-Start Memory & Foreground Process-Group RAM Protection
+### Added
+- **`GlassClip` v3.1 (无边框墨匣剪贴板 · 全局热键 `Alt+Shift+V`)**:
+  - Event-driven `AddClipboardFormatListener` (0% polling CPU) capturing up to 40 unique text clips plus unlimited pinned (`★`) snippets persisted to `clips.json`.
+  - Respects Windows 11 privacy clipboard exclusion formats (`ExcludeClipboardContentFromMonitorProcessing`) so password managers are never recorded.
+  - Instant cursor-anchored dark-ink popup with live keyword search, `↑/↓` + `Enter` or `1-9` quick-paste back into the previous foreground window, plus direct launch from `DynamicIsland` right-click menu (`GlassLauncher --clip`).
+- **Auto-Start Preference Memory (`tools-config.json`)**:
+  - `GlassLauncher --toggle notes|stats|clip` now persists each optional tool's ON/OFF preference to `tools-config.json`, so tools you intentionally close stay closed across reboots and re-deployments.
+
+### Improved
+- **`GlassStats` v3.1**: added pixel-locked **Right-Edge Anchor** (`RightAnchor`) so fluctuating network speeds never cause horizontal jitter, and fixed top-edge clamp (`Top >= 0`) so flush top-right placement persists cleanly across reboots.
+- **`GlassNotes` v3.1**: double-click the `墨笺` header to smoothly collapse/expand, plus `Top >= 0` flush placement support.
+- **`SmartRamGuard` v1.1**: upgraded foreground protection from single-PID to **full foreground `ProcessName` process-group protection** (skipping all sibling renderer/GPU/worker subprocesses of your active browser or Electron IDE), and added `GlassClip` (Tier 1) & `MiniMax Code` (Tier 2).
+
 ## [v3.0.0] - 2026-12-16 — Three New Native Zero-Border Desktop Tools (`GlassNotes`, `GlassStats`, `GlassFocus`)
 ### Added
 - **`GlassNotes` v3.0 (无边框墨笺 · 桌面便签与待办)**:

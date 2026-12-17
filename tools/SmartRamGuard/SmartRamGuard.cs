@@ -9,7 +9,7 @@ using System.Threading;
 
 [assembly: AssemblyTitle("SmartRamGuard")]
 [assembly: AssemblyProduct("SmartRamGuard 16GB Gentle Memory Trimmer")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 namespace SmartRamGuard
 {
@@ -44,15 +44,15 @@ namespace SmartRamGuard
         // Tier 1: Always safe desktop/IME processes (never kill, never pause media)
         private static readonly string[] Tier1Targets =
         {
-            "GlassClock", "DynamicIsland", "GlassPulse", "GlassNotes", "GlassStats", "GlassFocus",
+            "GlassClock", "DynamicIsland", "GlassPulse", "GlassNotes", "GlassStats", "GlassFocus", "GlassClip",
             "GlassDesk", "Lively", "TranslucentTB", "SogouCloud", "SGTool"
         };
 
-        // Tier 2: Background heavy apps when Free RAM is low (skips active foreground window PID!)
+        // Tier 2: Background heavy apps when Free RAM is low (skips entire foreground ProcessName group!)
         private static readonly string[] Tier2Targets =
         {
             "msedge", "chrome", "msedgewebview2", "Doubao",
-            "WeChatAppEx", "Weixin", "DeepSeek Harness", "electron", "explorer"
+            "WeChatAppEx", "Weixin", "DeepSeek Harness", "MiniMax Code", "electron", "explorer"
         };
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
@@ -103,11 +103,24 @@ namespace SmartRamGuard
             catch { return -1; }
         }
 
-        private static int TrimNames(IEnumerable<string> names, int skipPid, ref long beforeWs, ref long afterWs)
+        private static string GetProcessNameById(int pid)
+        {
+            if (pid <= 0) return "";
+            try
+            {
+                using (var p = Process.GetProcessById(pid))
+                    return p.ProcessName ?? "";
+            }
+            catch { return ""; }
+        }
+
+        private static int TrimNames(IEnumerable<string> names, int skipPid, string skipProcName, ref long beforeWs, ref long afterWs)
         {
             var touchedPids = new List<int>();
             foreach (string name in names)
             {
+                if (!string.IsNullOrEmpty(skipProcName) && string.Equals(name, skipProcName, StringComparison.OrdinalIgnoreCase))
+                    continue;
                 try
                 {
                     foreach (Process p in Process.GetProcessesByName(name))
@@ -177,23 +190,25 @@ namespace SmartRamGuard
             bool gameRunning = Process.GetProcessesByName("VALORANT-Win64-Shipping").Length > 0;
             double freeBeforeMb = GetAvailPhysMb();
             int fgPid = GetForegroundPid();
+            string fgProcName = GetProcessNameById(fgPid);
 
             var targets = new List<string>(Tier1Targets);
             bool runTier2 = !gameRunning && (force || freeBeforeMb < Tier2ThresholdMb);
             if (runTier2) targets.AddRange(Tier2Targets);
 
             long beforeWs = 0, afterWs = 0;
-            int count = TrimNames(targets, fgPid, ref beforeWs, ref afterWs);
+            int count = TrimNames(targets, fgPid, fgProcName, ref beforeWs, ref afterWs);
             double freeAfterMb = GetAvailPhysMb();
             double savedWsMb = Math.Max(0.0, (beforeWs - afterWs) / (1024.0 * 1024.0));
             double gainedFreeMb = Math.Max(0.0, freeAfterMb - freeBeforeMb);
 
             string summary = string.Format(
-                "[{0}] mode={1} tier2={2} game={3} fgPid={4} trimmed={5} ws={6:0.0}->{7:0.0}MB(saved={8:0.0}MB) freeRAM={9:0.00}->{10:0.00}GB(+{11:0.0}MB)",
+                "[{0}] mode={1} tier2={2} game={3} fg={4}({5}) trimmed={6} ws={7:0.0}->{8:0.0}MB(saved={9:0.0}MB) freeRAM={10:0.00}->{11:0.00}GB(+{12:0.0}MB)",
                 DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
                 force ? "force" : "auto",
                 runTier2 ? "yes" : "no",
                 gameRunning ? "yes" : "no",
+                string.IsNullOrEmpty(fgProcName) ? "-" : fgProcName,
                 fgPid,
                 count,
                 beforeWs / (1024.0 * 1024.0),

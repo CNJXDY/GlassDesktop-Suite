@@ -3,7 +3,7 @@
 .SYNOPSIS
     Run full pre-commit / CI verification for GlassDesktop-Suite:
     1) Validate all JSON files
-    2) Build all 9 native x64 C# binaries
+    2) Build all 10 native x64 C# binaries
     3) Run SmartBrowserRouter --test routing self-test suite
     4) Run privacy / secrets / hardcoded personal-path audit
 #>
@@ -18,7 +18,7 @@ foreach ($f in $jsonFiles) {
     Write-Host ("  [OK] " + $f.FullName.Replace($repo, '')) -ForegroundColor Green
 }
 
-Write-Host "`n=== [2/4] Building all 9 native x64 binaries ===" -ForegroundColor Cyan
+Write-Host "`n=== [2/4] Building all 10 native x64 binaries ===" -ForegroundColor Cyan
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build_all.ps1')
 if ($LASTEXITCODE -ne 0) { throw "build_all.ps1 failed (exit=$LASTEXITCODE)" }
 

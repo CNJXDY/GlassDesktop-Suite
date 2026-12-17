@@ -19,7 +19,7 @@ using System.Windows.Threading;
 
 [assembly: System.Reflection.AssemblyTitle("GlassNotes")]
 [assembly: System.Reflection.AssemblyProduct("GlassDesktop Suite")]
-[assembly: System.Reflection.AssemblyVersion("3.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.1.0.0")]
 
 namespace GlassDesktop
 {
@@ -325,8 +325,8 @@ namespace GlassDesktop
                 };
                 double waW = SystemParameters.WorkArea.Width;
                 double waH = SystemParameters.WorkArea.Height;
-                _window.Left = Math.Max(8, Math.Min(waW - 140, num("Left", 46)));
-                _window.Top  = Math.Max(8, Math.Min(waH - 80,  num("Top", 52)));
+                _window.Left = Math.Max(0, Math.Min(waW - 140, num("Left", 46)));
+                _window.Top  = Math.Max(0, Math.Min(waH - 80,  num("Top", 52)));
                 _scale       = Math.Max(0.8, Math.Min(1.45, num("Scale", 1.0)));
                 _locked      = flag("Locked", false);
                 _collapsed   = flag("Collapsed", false);
@@ -639,8 +639,16 @@ namespace GlassDesktop
 
                 headerRow.MouseLeftButtonDown += (s, e) =>
                 {
-                    if (_locked) return;
                     if (e.OriginalSource is TextBlock && (ReferenceEquals(e.OriginalSource, btnAdd) || ReferenceEquals(e.OriginalSource, _btnCollapseGlyph))) return;
+                    if (e.ClickCount == 2)
+                    {
+                        _collapsed = !_collapsed;
+                        SaveLayout();
+                        RefreshUi();
+                        e.Handled = true;
+                        return;
+                    }
+                    if (_locked) return;
                     try
                     {
                         _window.DragMove();

@@ -12,7 +12,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("GlassLauncher")]
 [assembly: AssemblyProduct("GlassDesktop Suite")]
-[assembly: AssemblyVersion("3.0.0.0")]
+[assembly: AssemblyVersion("3.1.0.0")]
 
 namespace GlassDesktop
 {
@@ -393,7 +393,7 @@ namespace GlassDesktop
                 }
             }
 
-            string[] names = { "GlassClock", "DynamicIsland", "GlassPulse", "GlassNotes", "GlassStats", "GlassFocus", "GlassDesk", "Lively", "TranslucentTB" };
+            string[] names = { "GlassClock", "DynamicIsland", "GlassPulse", "GlassNotes", "GlassStats", "GlassFocus", "GlassClip", "GlassDesk", "Lively", "TranslucentTB" };
             long beforeBytes = 0, afterBytes = 0;
             foreach (string n in names)
             {
@@ -484,6 +484,11 @@ namespace GlassDesktop
                     if (!IsRunning("GlassFocus") && File.Exists(Path.Combine(BaseDir, "GlassFocus.exe")))
                         LaunchViaExplorer(Path.Combine(BaseDir, "GlassFocus.exe"), "", BaseDir, 1);
                     break;
+                case "clip":
+                    if (forceRestart) { KillByNames("GlassClip"); Thread.Sleep(200); }
+                    if (!IsRunning("GlassClip") && File.Exists(Path.Combine(BaseDir, "GlassClip.exe")))
+                        LaunchViaExplorer(Path.Combine(BaseDir, "GlassClip.exe"), "", BaseDir, 1);
+                    break;
                 case "dock":
                 case "glassdesk":
                     if (forceRestart) { KillByNames("GlassDesk"); Thread.Sleep(450); }
@@ -502,6 +507,46 @@ namespace GlassDesktop
             }
         }
 
+        private static string ToolsConfigPath { get { return Path.Combine(BaseDir, "tools-config.json"); } }
+
+        private static bool IsToolAutoStartEnabled(string key, bool defaultOn)
+        {
+            try
+            {
+                if (!File.Exists(ToolsConfigPath)) return defaultOn;
+                string raw = File.ReadAllText(ToolsConfigPath, Encoding.UTF8);
+                var m = Regex.Match(raw, "\"" + Regex.Escape(key) + "\"\\s*:\\s*(true|false)", RegexOptions.IgnoreCase);
+                if (m.Success) return string.Equals(m.Groups[1].Value, "true", StringComparison.OrdinalIgnoreCase);
+            }
+            catch { }
+            return defaultOn;
+        }
+
+        private static void SaveToolAutoStart(string key, bool enabled)
+        {
+            if (key != "notes" && key != "stats" && key != "clip") return;
+            try
+            {
+                bool notes = IsToolAutoStartEnabled("notes", true);
+                bool stats = IsToolAutoStartEnabled("stats", true);
+                bool clip  = IsToolAutoStartEnabled("clip", true);
+                if (key == "notes") notes = enabled;
+                else if (key == "stats") stats = enabled;
+                else if (key == "clip") clip = enabled;
+                string json = string.Format("{{\"notes\":{0},\"stats\":{1},\"clip\":{2}}}",
+                    notes ? "true" : "false", stats ? "true" : "false", clip ? "true" : "false");
+                File.WriteAllText(ToolsConfigPath, json, new UTF8Encoding(false));
+            }
+            catch { }
+        }
+
+        private static void OpenClipPopup()
+        {
+            string exe = Path.Combine(BaseDir, "GlassClip.exe");
+            if (!File.Exists(exe)) return;
+            LaunchViaExplorer(exe, "--show", BaseDir, 1);
+        }
+
         private static void ToggleTarget(string key)
         {
             key = (key ?? "").ToLowerInvariant();
@@ -512,6 +557,7 @@ namespace GlassDesktop
                 case "notes": proc = "GlassNotes"; label = "墨笺便签"; break;
                 case "stats": proc = "GlassStats"; label = "硬件与网速浮标"; break;
                 case "focus": proc = "GlassFocus"; label = "专注番茄钟"; break;
+                case "clip":  proc = "GlassClip";  label = "墨匣剪贴板 (Alt+Shift+V)"; break;
                 case "clock": proc = "GlassClock"; label = "桌面时钟"; break;
                 case "pulse": proc = "GlassPulse"; label = "声媒中枢"; break;
                 default: return;
@@ -519,10 +565,12 @@ namespace GlassDesktop
             if (IsRunning(proc))
             {
                 KillByNames(proc);
+                SaveToolAutoStart(key, false);
                 try { File.WriteAllText(Path.Combine(BaseDir, "island-message.txt"), "桌面工具 · 已关闭" + label, new UTF8Encoding(false)); } catch { }
             }
             else
             {
+                SaveToolAutoStart(key, true);
                 StartTarget(key, false);
                 try { File.WriteAllText(Path.Combine(BaseDir, "island-message.txt"), "桌面工具 · 已开启" + label, new UTF8Encoding(false)); } catch { }
             }
@@ -540,9 +588,9 @@ namespace GlassDesktop
             Thread.Sleep(200);
             StartTarget("pulse", forceRestart);
             Thread.Sleep(180);
-            StartTarget("notes", forceRestart);
-            Thread.Sleep(180);
-            StartTarget("stats", forceRestart);
+            if (IsToolAutoStartEnabled("notes", true)) { StartTarget("notes", forceRestart); Thread.Sleep(150); }
+            if (IsToolAutoStartEnabled("stats", true)) { StartTarget("stats", forceRestart); Thread.Sleep(150); }
+            if (IsToolAutoStartEnabled("clip",  true)) { StartTarget("clip",  forceRestart); }
         }
 
         private static bool IconsVisible()
@@ -743,8 +791,11 @@ namespace GlassDesktop
                 case "--toggle":
                     ToggleTarget(target);
                     break;
+                case "--clip":
+                    OpenClipPopup();
+                    break;
                 case "--stop-all":
-                    KillByNames("GlassClock", "DynamicIsland", "GlassPulse", "GlassNotes", "GlassStats", "GlassFocus", "GlassHost", "GlassDesk", "Lively", "Lively.Watchdog");
+                    KillByNames("GlassClock", "DynamicIsland", "GlassPulse", "GlassNotes", "GlassStats", "GlassFocus", "GlassClip", "GlassHost", "GlassDesk", "Lively", "Lively.Watchdog");
                     ShowTaskbar(true);
                     break;
                 case "--restore-native":

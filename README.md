@@ -37,15 +37,16 @@ GlassDesktop-Suite/
 │   ├── guofeng-weather/        # 烟雨青山：实时天气/昼夜/节气/月相/孔明灯/流星/湖面涟漪
 │   ├── cyber-monolith/         # 赛博黑曜石方尖碑：双色全息环 + 镜面黑海 + 3 套配色
 │   └── obsidian-singularity/   # 星际黑洞视界：相对论吸积盘光线弯曲 + 鼠标视差
-├── widgets/                    # 原生 x64 无边框 WPF 桌面工具套件 (v3.0，6 大组件 + 启动器)
+├── widgets/                    # 原生 x64 无边框 WPF 桌面工具套件 (v3.1，7 大组件 + 启动器)
 │   └── src/
 │       ├── GlassClock.cs       # 无边框时钟：农历、国风雅句（双击换句）、Ctrl+滚轮缩放、磁吸居中、直选壁纸与天色
 │       ├── GlassPulse.cs       # 无边框声媒中枢：Core Audio COM 主音量/静音、Folia+SMTC 双通道、频谱平滑回落
 │       ├── DynamicIsland.cs    # 无边框灵动中枢：145ms 防误触悬停、直选壁纸、14 城双端气象联动、桌面工具总控
-│       ├── GlassNotes.cs       # 无边框墨笺便签：桌面极简待办与便签、行内新增/双击编辑/置顶完成、JSON 自动持久化
-│       ├── GlassStats.cs       # 无边框硬件与网速浮标：实时上下行网速 + CPU/RAM + 原生 NVML 零子进程 GPU 温度/显存/功耗
+│       ├── GlassNotes.cs       # 无边框墨笺便签：桌面极简待办与便签、双击标题折叠、行内新增/编辑/置顶完成
+│       ├── GlassStats.cs       # 无边框硬件与网速浮标：右边缘像素锁定防抖、网速 + CPU/RAM + 原生 NVML GPU 温度显存功耗
 │       ├── GlassFocus.cs       # 无边框专注番茄钟：按需呼出、25m/45m/5m 计时、极细进度线、联动灵动岛完成提醒
-│       ├── GlassLauncher.cs    # Explorer Broker 真实桌面拉起器 + 工具开关（--toggle）+ Lively 自动发现与桥接
+│       ├── GlassClip.cs        # 无边框墨匣剪贴板：Alt+Shift+V 呼出、40 条事件驱动历史、置顶常用片段、密码管理器自动避让
+│       ├── GlassLauncher.cs    # Explorer Broker 真实桌面拉起器 + 工具开关记忆（tools-config.json）+ Lively 桥接
 │       └── MediaHub.cs         # 原生 Core Audio COM + WinRT SMTC 媒体聚合引擎
 ├── tools/
 │   ├── SmartRamGuard/          # 8.7 KB 零常驻内存 16GB 温和内存守护（自动跳过活动窗口与游戏进程）
@@ -71,8 +72,8 @@ Windows 10/11 自带 `.NET Framework 4.8` 编译器 `csc.exe`，直接在仓库�
 .\scripts\build_all.ps1
 ```
 
-将自动产出全部 9 个原生 x64 可执行文件：
-- `widgets\GlassLauncher.exe`、`GlassClock.exe`、`GlassPulse.exe`、`DynamicIsland.exe`、`GlassNotes.exe`、`GlassStats.exe`、`GlassFocus.exe`
+将自动产出全部 10 个原生 x64 可执行文件：
+- `widgets\GlassLauncher.exe`、`GlassClock.exe`、`GlassPulse.exe`、`DynamicIsland.exe`、`GlassNotes.exe`、`GlassStats.exe`、`GlassFocus.exe`、`GlassClip.exe`
 - `tools\SmartRamGuard\SmartRamGuard.exe`
 - `tools\SmartBrowserRouter\SmartBrowserRouter.exe`
 
@@ -120,6 +121,7 @@ Windows 10/11 自带 `.NET Framework 4.8` 编译器 `csc.exe`，直接在仓库�
 | 墨笺便签 **点击圆点** / **双击文字** / **悬停底部** | 标记完成 / 行内编辑 / 输入新待办并按 `Enter` 自动保存 |
 | 硬件网速浮标 **点击 RAM** / **点击 CPU·GPU** / **右键** | 一键 `SmartRamGuard` 温和整理内存 / 任务管理器 / 切换详显·两行·纯网速模式 |
 | 专注番茄钟 **点击时间数字** / **悬停底部** / **右键** | 开始或暂停 / 切换 `25m / 45m / 5m` 或关闭 / 从灵动岛右键随时呼出 |
+| 墨匣剪贴板 **`Alt + Shift + V`** / **输入筛选** / **`1-9`** | 光标处瞬呼历史与置顶片段 / 即时搜索 / 自动切回原窗口一键粘贴 |
 | 全局 **`Alt + Space`**（配合 Everything） | 毫秒级呼出全盘搜索，`Esc` 隐回托盘 |
 | PowerShell 输入 `ram` / `wp-rain` / `wp-snow` / `wp-auto` | 终端一键整理内存或实时切换国风壁纸天气 |
 
