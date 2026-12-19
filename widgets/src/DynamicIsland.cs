@@ -25,7 +25,7 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("DynamicIsland")]
 [assembly: System.Reflection.AssemblyProduct("GlassDesktop Suite")]
-[assembly: System.Reflection.AssemblyVersion("3.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.2.0.0")]
 
 namespace GlassDesktop
 {
@@ -39,6 +39,8 @@ namespace GlassDesktop
         private static readonly string CmdPath = Path.Combine(BaseDir, "island-command.txt");
         private static readonly string StatePath = Path.Combine(BaseDir, "island-state.txt");
         private static readonly string VisibilityPath = Path.Combine(BaseDir, "widget-visibility.json");
+        private static readonly string FocusStatePath = Path.Combine(BaseDir, "focus-state.json");
+        private static readonly string DesktopModePath = Path.Combine(BaseDir, "desktop-mode.json");
         private static readonly string TimezonePath = Path.Combine(BaseDir, "display-timezone.txt");
         private static readonly string LogPath = Path.Combine(BaseDir, "Island.log");
         private static readonly string LauncherExe = Path.Combine(BaseDir, "GlassLauncher.exe");
@@ -103,6 +105,7 @@ namespace GlassDesktop
         private static readonly SolidColorBrush BrushCyanActive = Freeze(new SolidColorBrush(Color.FromRgb(0x55, 0xD6, 0xFF)));
         private static readonly SolidColorBrush BrushCyanPaused = Freeze(new SolidColorBrush(Color.FromRgb(0x7F, 0xA9, 0xC5)));
         private static readonly SolidColorBrush BrushIdleDot    = Freeze(new SolidColorBrush(Color.FromRgb(0x3B, 0xC9, 0xB8)));
+        private static readonly SolidColorBrush BrushFocusDot   = Freeze(new SolidColorBrush(Color.FromRgb(0xFF, 0xD6, 0x8A)));
         private static readonly SolidColorBrush BrushIdleMusic  = Freeze(new SolidColorBrush(Color.FromRgb(0x6F, 0x8E, 0xA4)));
         private static readonly SolidColorBrush BrushPinOn      = Freeze(new SolidColorBrush(Color.FromRgb(0x58, 0xC8, 0xFF)));
         private static readonly SolidColorBrush BrushPinOff     = Freeze(new SolidColorBrush(Color.FromRgb(0x96, 0xC5, 0xDC)));
@@ -161,6 +164,12 @@ namespace GlassDesktop
         private static bool _pinned = false;
         private static bool _islandHidden = false;
         private static bool _guardHidden = false;
+        private static bool _zenMode = false;
+        private static bool _focusActive = false;
+        private static bool _focusRunning = false;
+        private static string _focusLabel = "专注";
+        private static string _focusTask = "";
+        private static DateTime _focusEndUtc = DateTime.MinValue;
         private static DateTime _lastExpand = DateTime.MinValue;
         private static DateTime _lastIslandUse = DateTime.Now;
         private static readonly DateTime _startupTime = DateTime.Now;
@@ -1177,6 +1186,24 @@ namespace GlassDesktop
                 }
                 ApplyMediaCover(snap);
             }
+            else if (_focusActive && _focusRunning)
+            {
+                int remSec = Math.Max(0, (int)Math.Ceiling((_focusEndUtc - DateTime.UtcNow).TotalSeconds));
+                SetVis(_idleClockPanel, Visibility.Visible);
+                SetVis(_idleArt, Visibility.Collapsed);
+                SetVis(_idleVizCanvas, Visibility.Collapsed);
+                if (!ReferenceEquals(_idleDot.Fill, BrushFocusDot)) _idleDot.Fill = BrushFocusDot;
+                SetText(_idleTopLine, string.Format("{0} · {1:00}:{2:00}", _focusLabel, remSec / 60, remSec % 60));
+                SetText(_idleBottomLine, string.IsNullOrEmpty(_focusTask) ? string.Format("番茄专注中 · CPU {0}%", _lastCpuPct) : _focusTask);
+
+                if (_expanded)
+                {
+                    SetText(_musicTitle, string.Format("{0}进行中 · {1:00}:{2:00}", _focusLabel, remSec / 60, remSec % 60));
+                    SetText(_musicArtist, string.IsNullOrEmpty(_focusTask) ? "无边框番茄钟实时同步" : _focusTask);
+                    SetText(_musicAlbum, "");
+                    SetText(_musicStateText, "专注计时");
+                }
+            }
             else
             {
                 // Collapsed capsule: crisp glanceable Weather + CPU/RAM summary! (guarded: zero redundant redraws!)
@@ -1184,8 +1211,8 @@ namespace GlassDesktop
                 SetVis(_idleArt, Visibility.Collapsed);
                 SetVis(_idleVizCanvas, Visibility.Collapsed);
                 if (!ReferenceEquals(_idleDot.Fill, BrushIdleDot)) _idleDot.Fill = BrushIdleDot;
-                SetText(_idleTopLine, _weatherShortSummary);
-                SetText(_idleBottomLine, string.Format("CPU {0}% · RAM {1}", _lastCpuPct, _lastRamSummary));
+                SetText(_idleTopLine, _zenMode ? "纯净赏画模式" : _weatherShortSummary);
+                SetText(_idleBottomLine, _zenMode ? "右键灵动岛恢复组件" : string.Format("CPU {0}% · RAM {1}", _lastCpuPct, _lastRamSummary));
 
                 if (_expanded)
                 {
@@ -1283,6 +1310,76 @@ namespace GlassDesktop
                     case "toast": ShowToast("桌面中枢", "灵动岛 v2.1 消息弹窗测试正常"); break;
                 }
                 WriteLog("command: " + cmd);
+            }
+            catch { }
+        }
+
+        private static string ReadFileSafe(string path)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                try
+                {
+                    using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    using (var sr = new StreamReader(fs, Encoding.UTF8))
+                        return sr.ReadToEnd();
+                }
+                catch (FileNotFoundException) { return null; }
+                catch { Thread.Sleep(35); }
+            }
+            return null;
+        }
+
+        private static void SyncFocusState()
+        {
+            bool active = false, running = false;
+            string label = "专注", task = "";
+            DateTime endUtc = DateTime.MinValue;
+            try
+            {
+                if (File.Exists(FocusStatePath))
+                {
+                    string raw = ReadFileSafe(FocusStatePath);
+                    if (!string.IsNullOrEmpty(raw))
+                    {
+                        active = Regex.IsMatch(raw, "\"active\"\\s*:\\s*true", RegexOptions.IgnoreCase);
+                        running = Regex.IsMatch(raw, "\"running\"\\s*:\\s*true", RegexOptions.IgnoreCase);
+                        var ml = Regex.Match(raw, "\"label\"\\s*:\\s*\"((?:\\\\.|[^\"])*)\"");
+                        if (ml.Success) try { label = Regex.Unescape(ml.Groups[1].Value); } catch { label = ml.Groups[1].Value; }
+                        var mt = Regex.Match(raw, "\"task\"\\s*:\\s*\"((?:\\\\.|[^\"])*)\"");
+                        if (mt.Success) try { task = Regex.Unescape(mt.Groups[1].Value); } catch { task = mt.Groups[1].Value; }
+                        var me = Regex.Match(raw, "\"endUtc\"\\s*:\\s*\"([^\"]+)\"");
+                        if (me.Success)
+                        {
+                            DateTime parsed;
+                            if (DateTime.TryParse(me.Groups[1].Value, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out parsed))
+                                endUtc = parsed;
+                        }
+                    }
+                }
+            }
+            catch { }
+            _focusActive = active;
+            _focusRunning = running && endUtc > DateTime.UtcNow;
+            _focusLabel = string.IsNullOrEmpty(label) ? "专注" : label;
+            _focusTask = task ?? "";
+            _focusEndUtc = endUtc;
+            UpdateMediaDisplay();
+        }
+
+        private static void SyncDesktopMode()
+        {
+            try
+            {
+                if (!File.Exists(DesktopModePath)) return;
+                string raw = ReadFileSafe(DesktopModePath);
+                if (string.IsNullOrEmpty(raw)) return;
+                bool zen = Regex.IsMatch(raw, "\"zen\"\\s*:\\s*true", RegexOptions.IgnoreCase);
+                if (zen != _zenMode)
+                {
+                    _zenMode = zen;
+                    UpdateMediaDisplay();
+                }
             }
             catch { }
         }
@@ -1588,6 +1685,9 @@ namespace GlassDesktop
             var miTools = new MenuItem { Header = "桌面工具（开启 / 关闭）", Foreground = menu.Foreground, Padding = new Thickness(12, 6, 12, 6) };
             menu.Items.Add(miTools);
 
+            var miLayout = new MenuItem { Header = "桌面协调与模式", Foreground = menu.Foreground, Padding = new Thickness(12, 6, 12, 6) };
+            menu.Items.Add(miLayout);
+
             menu.Opened += (s, e) =>
             {
                 PopulateWallpaperSubmenu(miWallpapers, menu.Foreground);
@@ -1627,6 +1727,31 @@ namespace GlassDesktop
                     };
                     miTools.Items.Add(ti);
                 }
+                miTools.Items.Add(new Separator());
+                var miQuickFocus = new MenuItem { Header = "立即开启 25 分钟专注番茄钟", Foreground = menu.Foreground, Padding = new Thickness(12, 6, 12, 6) };
+                miQuickFocus.Click += (fs, fe) =>
+                {
+                    if (File.Exists(LauncherExe))
+                        Process.Start(new ProcessStartInfo(LauncherExe, "--focus 25") { UseShellExecute = false, CreateNoWindow = true });
+                };
+                miTools.Items.Add(miQuickFocus);
+
+                miLayout.Items.Clear();
+                Action<string, string> addLayout = (hdr, arg) =>
+                {
+                    var li = new MenuItem { Header = hdr, Foreground = menu.Foreground, Padding = new Thickness(12, 6, 12, 6) };
+                    li.Click += (ls, le) =>
+                    {
+                        if (File.Exists(LauncherExe))
+                            Process.Start(new ProcessStartInfo(LauncherExe, arg) { UseShellExecute = false, CreateNoWindow = true });
+                    };
+                    miLayout.Items.Add(li);
+                };
+                addLayout((_zenMode ? "● " : "○ ") + "纯净赏画模式（隐藏小组件 · 直点壁纸）", "--zen toggle");
+                addLayout("一键整齐排布全部小组件", "--arrange");
+                miLayout.Items.Add(new Separator());
+                addLayout("锁定全部小组件位置", "--lock-all");
+                addLayout("解锁全部小组件位置", "--unlock-all");
             };
 
             add("一键释放小组件内存", (s, e) =>
@@ -1902,6 +2027,8 @@ namespace GlassDesktop
 
                 MediaHub.Start();
 
+                SyncFocusState();
+                SyncDesktopMode();
                 // Event-driven FileSystemWatcher replaces 1s File.Exists polling (0 idle disk syscalls!)
                 try
                 {
@@ -1922,6 +2049,10 @@ namespace GlassDesktop
                                 _window.Dispatcher.BeginInvoke(new Action(CheckCommandFile));
                             else if (string.Equals(fn, "widget-visibility.json", StringComparison.OrdinalIgnoreCase))
                                 _window.Dispatcher.BeginInvoke(new Action(SyncGuard));
+                            else if (string.Equals(fn, "focus-state.json", StringComparison.OrdinalIgnoreCase))
+                                _window.Dispatcher.BeginInvoke(new Action(SyncFocusState));
+                            else if (string.Equals(fn, "desktop-mode.json", StringComparison.OrdinalIgnoreCase))
+                                _window.Dispatcher.BeginInvoke(new Action(SyncDesktopMode));
                         }
                         catch { }
                     };
@@ -1945,7 +2076,12 @@ namespace GlassDesktop
                     }
                     else
                     {
-                        // Collapsed idle: ultra-lightweight 5s CPU/RAM & media refresh!
+                        // Collapsed idle: ultra-lightweight 5s CPU/RAM & media refresh (1s tick while focus timer runs!)
+                        if (_focusActive && _focusRunning)
+                        {
+                            if (DateTime.UtcNow >= _focusEndUtc) _focusRunning = false;
+                            UpdateMediaDisplay();
+                        }
                         if ((_tick % 5) == 1)
                         {
                             UpdateStatsAndNetwork(false);

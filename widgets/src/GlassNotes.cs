@@ -19,7 +19,7 @@ using System.Windows.Threading;
 
 [assembly: System.Reflection.AssemblyTitle("GlassNotes")]
 [assembly: System.Reflection.AssemblyProduct("GlassDesktop Suite")]
-[assembly: System.Reflection.AssemblyVersion("3.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.2.0.0")]
 
 namespace GlassDesktop
 {
@@ -28,6 +28,8 @@ namespace GlassDesktop
         private static readonly string BaseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
         private static readonly string NotesPath = Path.Combine(BaseDir, "notes.json");
         private static readonly string LayoutPath = Path.Combine(BaseDir, "notes-layout.json");
+        private static readonly string FocusStatePath = Path.Combine(BaseDir, "focus-state.json");
+        private static readonly string DesktopModePath = Path.Combine(BaseDir, "desktop-mode.json");
         private static readonly string LauncherExe = Path.Combine(BaseDir, "GlassLauncher.exe");
 
         [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr h, int n);
@@ -56,6 +58,13 @@ namespace GlassDesktop
         private static readonly List<NoteItem> _items = new List<NoteItem>();
         private static bool _locked = false;
         private static bool _collapsed = false;
+        private static bool _zenMode = false;
+        private static int _lastArrangeSeq = -1;
+        private static int _lastLockSeq = -1;
+        private static string _activeFocusTask = "";
+        private static string _lastNotesRaw = "";
+        private static bool _editing = false;
+        private static FileSystemWatcher _watcher;
         private static double _scale = 1.0;
         private static bool _hovering = false;
         private static DateTime _lastTrimUtc = DateTime.MinValue;
@@ -254,6 +263,30 @@ namespace GlassDesktop
             try { return Regex.Unescape(s); } catch { return s; }
         }
 
+        private static string ReadAllTextRetry(string path)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                try
+                {
+                    using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    using (var sr = new StreamReader(fs, Encoding.UTF8))
+                        return sr.ReadToEnd();
+                }
+                catch (FileNotFoundException) { return null; }
+                catch { Thread.Sleep(40); }
+            }
+            return null;
+        }
+
+        private static void AtomicWrite(string path, string content)
+        {
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, content, new UTF8Encoding(false));
+            if (File.Exists(path)) File.Replace(tmp, path, null);
+            else File.Move(tmp, path);
+        }
+
         private static void LoadNotes()
         {
             _items.Clear();
@@ -261,21 +294,133 @@ namespace GlassDesktop
             {
                 if (File.Exists(NotesPath))
                 {
-                    string raw = File.ReadAllText(NotesPath, Encoding.UTF8);
-                    foreach (Match m in Regex.Matches(raw, "\\{\\s*\"text\"\\s*:\\s*\"((?:\\\\.|[^\"])*)\"\\s*,\\s*\"done\"\\s*:\\s*(true|false)\\s*\\}", RegexOptions.IgnoreCase))
+                    string raw = ReadAllTextRetry(NotesPath);
+                    if (raw != null)
                     {
-                        string t = UnescapeJson(m.Groups[1].Value).Trim();
-                        bool d = string.Equals(m.Groups[2].Value, "true", StringComparison.OrdinalIgnoreCase);
-                        if (!string.IsNullOrEmpty(t)) _items.Add(new NoteItem { Text = t, Done = d });
+                        _lastNotesRaw = raw;
+                        foreach (Match m in Regex.Matches(raw, "\\{\\s*\"text\"\\s*:\\s*\"((?:\\\\.|[^\"])*)\"\\s*,\\s*\"done\"\\s*:\\s*(true|false)\\s*\\}", RegexOptions.IgnoreCase))
+                        {
+                            string t = UnescapeJson(m.Groups[1].Value).Trim();
+                            bool d = string.Equals(m.Groups[2].Value, "true", StringComparison.OrdinalIgnoreCase);
+                            if (!string.IsNullOrEmpty(t)) _items.Add(new NoteItem { Text = t, Done = d });
+                        }
+                        return;
                     }
-                    return;
                 }
             }
             catch { }
 
-            _items.Add(new NoteItem { Text = "点击圆点标记完成，双击条目可编辑", Done = false });
-            _items.Add(new NoteItem { Text = "悬停底部随时记一笔，Ctrl+滚轮缩放", Done = false });
+            _items.Add(new NoteItem { Text = "点击圆点标记完成，双击文字可编辑", Done = false });
+            _items.Add(new NoteItem { Text = "悬停条目点 ▶ 可发起 25 分钟专注", Done = false });
             SaveNotes();
+        }
+
+        private static void ReloadNotesIfChanged()
+        {
+            if (_editing) return;
+            try
+            {
+                if (!File.Exists(NotesPath)) return;
+                string raw = ReadAllTextRetry(NotesPath);
+                if (string.IsNullOrEmpty(raw) || string.Equals(raw, _lastNotesRaw, StringComparison.Ordinal)) return;
+                _lastNotesRaw = raw;
+                _items.Clear();
+                foreach (Match m in Regex.Matches(raw, "\\{\\s*\"text\"\\s*:\\s*\"((?:\\\\.|[^\"])*)\"\\s*,\\s*\"done\"\\s*:\\s*(true|false)\\s*\\}", RegexOptions.IgnoreCase))
+                {
+                    string t = UnescapeJson(m.Groups[1].Value).Trim();
+                    bool d = string.Equals(m.Groups[2].Value, "true", StringComparison.OrdinalIgnoreCase);
+                    if (!string.IsNullOrEmpty(t)) _items.Add(new NoteItem { Text = t, Done = d });
+                }
+                RefreshUi();
+            }
+            catch { }
+        }
+
+        private static void SyncFocusState()
+        {
+            string nextTask = "";
+            try
+            {
+                if (File.Exists(FocusStatePath))
+                {
+                    string raw = ReadAllTextRetry(FocusStatePath);
+                    if (!string.IsNullOrEmpty(raw))
+                    {
+                        bool active = Regex.IsMatch(raw, "\"active\"\\s*:\\s*true", RegexOptions.IgnoreCase);
+                        bool running = Regex.IsMatch(raw, "\"running\"\\s*:\\s*true", RegexOptions.IgnoreCase);
+                        if (active && running)
+                        {
+                            var mt = Regex.Match(raw, "\"task\"\\s*:\\s*\"((?:\\\\.|[^\"])*)\"");
+                            if (mt.Success) nextTask = UnescapeJson(mt.Groups[1].Value).Trim();
+                        }
+                    }
+                }
+            }
+            catch { }
+            if (!string.Equals(nextTask, _activeFocusTask, StringComparison.Ordinal))
+            {
+                _activeFocusTask = nextTask;
+                if (!_editing) RefreshUi();
+            }
+        }
+
+        private static void ApplyZen(bool zen)
+        {
+            _zenMode = zen;
+            if (_window == null) return;
+            _window.IsHitTestVisible = !zen;
+            try
+            {
+                var h = new WindowInteropHelper(_window).Handle;
+                if (h != IntPtr.Zero)
+                {
+                    int ex = GetWindowLong(h, -20);
+                    SetWindowLong(h, -20, zen ? (ex | 0x20) : (ex & ~0x20));
+                }
+            }
+            catch { }
+            _window.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(_window.Opacity, zen ? 0.0 : 1.0, new Duration(TimeSpan.FromMilliseconds(220))));
+        }
+
+        private static void SyncDesktopMode(bool initOnly)
+        {
+            try
+            {
+                if (!File.Exists(DesktopModePath)) return;
+                string raw = ReadAllTextRetry(DesktopModePath);
+                if (string.IsNullOrEmpty(raw)) return;
+                var mZen = Regex.Match(raw, "\"zen\"\\s*:\\s*(true|false)", RegexOptions.IgnoreCase);
+                bool zen = mZen.Success && string.Equals(mZen.Groups[1].Value, "true", StringComparison.OrdinalIgnoreCase);
+                var mArr = Regex.Match(raw, "\"arrangeSeq\"\\s*:\\s*([0-9]+)");
+                int arrSeq = 0; if (mArr.Success) int.TryParse(mArr.Groups[1].Value, out arrSeq);
+                var mLs = Regex.Match(raw, "\"lockSeq\"\\s*:\\s*([0-9]+)");
+                int lockSeq = 0; if (mLs.Success) int.TryParse(mLs.Groups[1].Value, out lockSeq);
+                var mLa = Regex.Match(raw, "\"lockAll\"\\s*:\\s*(true|false)", RegexOptions.IgnoreCase);
+                bool lockAll = mLa.Success && string.Equals(mLa.Groups[1].Value, "true", StringComparison.OrdinalIgnoreCase);
+
+                if (initOnly)
+                {
+                    _lastArrangeSeq = arrSeq;
+                    _lastLockSeq = lockSeq;
+                    if (zen) ApplyZen(true);
+                    return;
+                }
+                if (zen != _zenMode) ApplyZen(zen);
+                if (arrSeq != _lastArrangeSeq) { _lastArrangeSeq = arrSeq; ResetPosition(); SaveLayout(); }
+                if (lockSeq != _lastLockSeq) { _lastLockSeq = lockSeq; _locked = lockAll; SaveLayout(); RefreshUi(); }
+            }
+            catch { }
+        }
+
+        private static void StartFocusOnTask(string taskText)
+        {
+            if (string.IsNullOrEmpty(taskText) || !File.Exists(LauncherExe)) return;
+            try
+            {
+                string safe = taskText.Replace("\"", "'");
+                Process.Start(new ProcessStartInfo(LauncherExe, "--focus 25 \"" + safe + "\"") { UseShellExecute = false, CreateNoWindow = true });
+            }
+            catch { }
         }
 
         private static void SaveNotes()
@@ -292,7 +437,9 @@ namespace GlassDesktop
                         i < _items.Count - 1 ? "," : "");
                 }
                 sb.AppendLine("]");
-                File.WriteAllText(NotesPath, sb.ToString(), new UTF8Encoding(false));
+                string json = sb.ToString();
+                _lastNotesRaw = json;
+                AtomicWrite(NotesPath, json);
             }
             catch { }
         }
@@ -389,14 +536,16 @@ namespace GlassDesktop
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+                bool isFocusing = !item.Done && !string.IsNullOrEmpty(_activeFocusTask) && string.Equals(item.Text, _activeFocusTask, StringComparison.Ordinal);
                 var bullet = new TextBlock
                 {
-                    Text = item.Done ? "✓" : "○",
-                    FontSize = item.Done ? 12.5 : 11.5,
-                    Foreground = item.Done ? BrushGold : BrushSubtle,
+                    Text = item.Done ? "✓" : (isFocusing ? "▸" : "○"),
+                    FontSize = item.Done ? 12.5 : (isFocusing ? 12.5 : 11.5),
+                    Foreground = (item.Done || isFocusing) ? BrushGold : BrushSubtle,
                     Margin = new Thickness(0, 1, 8, 0),
                     VerticalAlignment = VerticalAlignment.Top,
                     Cursor = Cursors.Hand,
+                    ToolTip = item.Done ? "标记为未完成" : (isFocusing ? "正在番茄专注中 · 点击标记完成" : "点击标记完成"),
                     Effect = ShadowText
                 };
                 bullet.MouseLeftButtonUp += (s, e) =>
@@ -413,10 +562,11 @@ namespace GlassDesktop
                 {
                     Text = item.Text,
                     FontSize = 12.8,
-                    Foreground = item.Done ? BrushDone : BrushInkPearl,
+                    Foreground = item.Done ? BrushDone : (isFocusing ? BrushGold : BrushInkPearl),
                     TextWrapping = TextWrapping.Wrap,
                     TextDecorations = item.Done ? TextDecorations.Strikethrough : null,
                     Cursor = Cursors.Hand,
+                    ToolTip = "双击编辑 · 点左侧圆点完成 · 悬停 ▶ 发起专注",
                     Effect = ShadowText
                 };
                 tb.MouseLeftButtonDown += (s, e) =>
@@ -426,18 +576,21 @@ namespace GlassDesktop
                         BeginInlineEdit(row, item);
                         e.Handled = true;
                     }
-                    else if (e.ClickCount == 1)
-                    {
-                        item.Done = !item.Done;
-                        SaveNotes();
-                        RefreshUi();
-                        e.Handled = true;
-                    }
                 };
                 Grid.SetColumn(tb, 1);
                 row.Children.Add(tb);
 
                 var actPanel = new StackPanel { Orientation = Orientation.Horizontal, Opacity = 0, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
+                if (!item.Done)
+                {
+                    var btnFocus = new TextBlock { Text = "▶", FontSize = 10.5, Foreground = BrushGold, Cursor = Cursors.Hand, Margin = new Thickness(0, 2, 6, 0), ToolTip = "发起 25 分钟番茄钟专注" };
+                    btnFocus.MouseLeftButtonUp += (s, e) =>
+                    {
+                        StartFocusOnTask(item.Text);
+                        e.Handled = true;
+                    };
+                    actPanel.Children.Add(btnFocus);
+                }
                 if (idx > 0)
                 {
                     var btnTop = new TextBlock { Text = "↑", FontSize = 11.5, Foreground = BrushMuted, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 6, 0), ToolTip = "置顶" };
@@ -482,11 +635,13 @@ namespace GlassDesktop
                 CaretBrush = BrushGold,
                 Padding = new Thickness(2, 0, 2, 1)
             };
+            _editing = true;
             bool finished = false;
             Action<bool> commit = save =>
             {
                 if (finished) return;
                 finished = true;
+                _editing = false;
                 if (save)
                 {
                     string v = (editor.Text ?? "").Trim();
@@ -673,6 +828,35 @@ namespace GlassDesktop
                 timer.Tick += (s, e) => TrimWorkingSet(false);
                 timer.Start();
 
+                // Event-driven sync bus: notes.json (from GlassFocus/GlassClip), focus-state.json & desktop-mode.json
+                try
+                {
+                    _watcher = new FileSystemWatcher(BaseDir)
+                    {
+                        NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.CreationTime | NotifyFilters.FileName,
+                        IncludeSubdirectories = false,
+                        EnableRaisingEvents = true
+                    };
+                    FileSystemEventHandler onFs = (s, e) =>
+                    {
+                        string fn = e.Name ?? "";
+                        try
+                        {
+                            if (string.Equals(fn, "notes.json", StringComparison.OrdinalIgnoreCase))
+                                _window.Dispatcher.BeginInvoke(new Action(ReloadNotesIfChanged), DispatcherPriority.Background);
+                            else if (string.Equals(fn, "focus-state.json", StringComparison.OrdinalIgnoreCase))
+                                _window.Dispatcher.BeginInvoke(new Action(SyncFocusState), DispatcherPriority.Background);
+                            else if (string.Equals(fn, "desktop-mode.json", StringComparison.OrdinalIgnoreCase))
+                                _window.Dispatcher.BeginInvoke(new Action(() => SyncDesktopMode(false)), DispatcherPriority.Background);
+                        }
+                        catch { }
+                    };
+                    _watcher.Changed += onFs;
+                    _watcher.Created += onFs;
+                    _watcher.Renamed += (s, e) => onFs(s, e);
+                }
+                catch { }
+
                 _window.SourceInitialized += (s, e) =>
                 {
                     try
@@ -682,7 +866,13 @@ namespace GlassDesktop
                     }
                     catch { }
                 };
-                _window.ContentRendered += (s, e) => TrimWorkingSet(true);
+                _window.ContentRendered += (s, e) =>
+                {
+                    SyncFocusState();
+                    SyncDesktopMode(true);
+                    TrimWorkingSet(true);
+                };
+                _window.Closed += (s, e) => { try { if (_watcher != null) _watcher.Dispose(); } catch { } };
 
                 app.Run(_window);
             }

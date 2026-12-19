@@ -18,7 +18,7 @@ using System.Windows.Threading;
 
 [assembly: System.Reflection.AssemblyTitle("GlassClock")]
 [assembly: System.Reflection.AssemblyProduct("GlassDesktop Suite")]
-[assembly: System.Reflection.AssemblyVersion("2.9.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.2.0.0")]
 
 namespace GlassDesktop
 {
@@ -29,6 +29,7 @@ namespace GlassDesktop
         private static readonly string TimezonePath = Path.Combine(BaseDir, "display-timezone.txt");
         private static readonly string IslandStatePath = Path.Combine(BaseDir, "island-state.txt");
         private static readonly string VisibilityPath = Path.Combine(BaseDir, "widget-visibility.json");
+        private static readonly string DesktopModePath = Path.Combine(BaseDir, "desktop-mode.json");
         private static readonly string LauncherExe = Path.Combine(BaseDir, "GlassLauncher.exe");
 
         [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr h, int n);
@@ -68,6 +69,9 @@ namespace GlassDesktop
         private static DateTime _lastVisWriteUtc = DateTime.MinValue;
         private static string _cachedIslandState = "collapsed";
         private static bool _cachedGuardHidden = false;
+        private static bool _zenMode = false;
+        private static int _lastArrangeSeq = -1;
+        private static int _lastLockSeq = -1;
         private static DateTime _lastTrimUtc = DateTime.MinValue;
 
         private static LinearGradientBrush MakeBg(byte a1, byte r1, byte g1, byte b1, byte a2, byte r2, byte g2, byte b2, byte a3, byte r3, byte g3, byte b3)
@@ -408,13 +412,78 @@ namespace GlassDesktop
                     }
                 }
 
-                bool visible = !string.Equals(_cachedIslandState, "expanded", StringComparison.OrdinalIgnoreCase) && !_cachedGuardHidden;
+                bool visible = !string.Equals(_cachedIslandState, "expanded", StringComparison.OrdinalIgnoreCase) && !_cachedGuardHidden && !_zenMode;
                 if (_clockVisibleState == visible) return;
                 _clockVisibleState = visible;
+                _window.IsHitTestVisible = visible;
+                try
+                {
+                    var h = new WindowInteropHelper(_window).Handle;
+                    if (h != IntPtr.Zero)
+                    {
+                        int ex = GetWindowLong(h, -20);
+                        SetWindowLong(h, -20, visible ? (ex & ~0x20) : (ex | 0x20));
+                    }
+                }
+                catch { }
                 double target = visible ? 1.0 : 0.0;
                 var a = new DoubleAnimation(_window.Opacity, target, new Duration(TimeSpan.FromMilliseconds(220))) { EasingFunction = Ease(false) };
                 _window.BeginAnimation(UIElement.OpacityProperty, a);
                 AnimateScale(visible ? 1.0 : 0.985, 220);
+            }
+            catch { }
+        }
+
+        private static void SyncDesktopMode(bool initOnly)
+        {
+            try
+            {
+                if (!File.Exists(DesktopModePath)) return;
+                string raw = "";
+                for (int i = 0; i < 4; i++)
+                {
+                    try
+                    {
+                        using (var fs = new FileStream(DesktopModePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                        using (var sr = new StreamReader(fs, Encoding.UTF8))
+                            raw = sr.ReadToEnd();
+                        break;
+                    }
+                    catch { Thread.Sleep(35); }
+                }
+                if (string.IsNullOrEmpty(raw)) return;
+                bool zen = ParseBool(raw, "zen", false);
+                int arrSeq = (int)ParseNum(raw, "arrangeSeq", 0);
+                int lockSeq = (int)ParseNum(raw, "lockSeq", 0);
+                bool lockAll = ParseBool(raw, "lockAll", false);
+
+                if (initOnly)
+                {
+                    _lastArrangeSeq = arrSeq;
+                    _lastLockSeq = lockSeq;
+                    _zenMode = zen;
+                    return;
+                }
+                if (zen != _zenMode)
+                {
+                    _zenMode = zen;
+                    SyncVisibility();
+                }
+                if (arrSeq != _lastArrangeSeq)
+                {
+                    _lastArrangeSeq = arrSeq;
+                    _window.Width = 520;
+                    _window.Height = 250;
+                    CenterClock();
+                    SaveLayout();
+                }
+                if (lockSeq != _lastLockSeq)
+                {
+                    _lastLockSeq = lockSeq;
+                    _locked = lockAll;
+                    UpdateLockUi();
+                    SaveLayout();
+                }
             }
             catch { }
         }
@@ -822,6 +891,10 @@ namespace GlassDesktop
                         {
                             try { _window.Dispatcher.BeginInvoke(new Action(SyncVisibility)); } catch { }
                         }
+                        else if (string.Equals(fn, "desktop-mode.json", StringComparison.OrdinalIgnoreCase))
+                        {
+                            try { _window.Dispatcher.BeginInvoke(new Action(() => SyncDesktopMode(false))); } catch { }
+                        }
                     };
                     _watcher.Changed += onFs;
                     _watcher.Created += onFs;
@@ -850,6 +923,7 @@ namespace GlassDesktop
                         _clockScale.ScaleX = 0.975; _clockScale.ScaleY = 0.975;
                         AnimateScale(1.0, 300);
                     }
+                    SyncDesktopMode(true);
                     SyncVisibility();
                     var initTrim = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
                     initTrim.Tick += (ts, te) => { initTrim.Stop(); TrimWorkingSet(true); };

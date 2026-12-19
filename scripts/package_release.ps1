@@ -6,7 +6,7 @@
     .\scripts\package_release.ps1 -Version "2.9.0"
 #>
 param(
-    [string]$Version = '3.1.0'
+    [string]$Version = '3.2.0'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,7 +33,7 @@ Copy-Item (Join-Path $repo 'tools') $stageDir -Recurse -Force
 Copy-Item (Join-Path $repo 'widgets') $stageDir -Recurse -Force
 
 # Remove any stray logs or runtime state files from staged directory
-Get-ChildItem -Path $stageDir -Recurse -File -Include '*.log','*.bak','*.tmp','clock-layout.json','pulse-layout.json','notes.json','notes-layout.json','stats-layout.json','focus-layout.json','clips.json','tools-config.json','weather-city.json','island-message.txt','island-state.txt' |
+Get-ChildItem -Path $stageDir -Recurse -File -Include '*.log','*.bak','*.tmp','clock-layout.json','pulse-layout.json','notes.json','notes-layout.json','stats-layout.json','focus-layout.json','focus-state.json','focus-request.json','desktop-mode.json','clips.json','tools-config.json','weather-city.json','island-message.txt','island-state.txt' |
     Remove-Item -Force -ErrorAction SilentlyContinue
 
 Write-Host "`n=== [3/3] Creating ZIP archive and SHA256 checksums ===" -ForegroundColor Cyan

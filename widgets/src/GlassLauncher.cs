@@ -12,7 +12,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("GlassLauncher")]
 [assembly: AssemblyProduct("GlassDesktop Suite")]
-[assembly: AssemblyVersion("3.1.0.0")]
+[assembly: AssemblyVersion("3.2.0.0")]
 
 namespace GlassDesktop
 {
@@ -735,6 +735,113 @@ namespace GlassDesktop
             }
         }
 
+        private static string DesktopModePath { get { return Path.Combine(BaseDir, "desktop-mode.json"); } }
+        private static string FocusRequestPath { get { return Path.Combine(BaseDir, "focus-request.json"); } }
+
+        private static string EscapeJson(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "").Replace("\n", " ");
+        }
+
+        private static void AtomicWrite(string path, string content)
+        {
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, content, new UTF8Encoding(false));
+            if (File.Exists(path)) File.Replace(tmp, path, null);
+            else File.Move(tmp, path);
+        }
+
+        private static void NotifyIsland(string msg)
+        {
+            try { File.WriteAllText(Path.Combine(BaseDir, "island-message.txt"), msg, new UTF8Encoding(false)); } catch { }
+        }
+
+        private static void ReadDesktopMode(out bool zen, out int arrangeSeq, out int lockSeq, out bool lockAll)
+        {
+            zen = false; arrangeSeq = 0; lockSeq = 0; lockAll = false;
+            try
+            {
+                if (!File.Exists(DesktopModePath)) return;
+                string raw = File.ReadAllText(DesktopModePath, Encoding.UTF8);
+                var mZen = Regex.Match(raw, "\"zen\"\\s*:\\s*(true|false)", RegexOptions.IgnoreCase);
+                if (mZen.Success) zen = string.Equals(mZen.Groups[1].Value, "true", StringComparison.OrdinalIgnoreCase);
+                var mArr = Regex.Match(raw, "\"arrangeSeq\"\\s*:\\s*([0-9]+)");
+                if (mArr.Success) int.TryParse(mArr.Groups[1].Value, out arrangeSeq);
+                var mLs = Regex.Match(raw, "\"lockSeq\"\\s*:\\s*([0-9]+)");
+                if (mLs.Success) int.TryParse(mLs.Groups[1].Value, out lockSeq);
+                var mLa = Regex.Match(raw, "\"lockAll\"\\s*:\\s*(true|false)", RegexOptions.IgnoreCase);
+                if (mLa.Success) lockAll = string.Equals(mLa.Groups[1].Value, "true", StringComparison.OrdinalIgnoreCase);
+            }
+            catch { }
+        }
+
+        private static void WriteDesktopMode(bool zen, int arrangeSeq, int lockSeq, bool lockAll)
+        {
+            try
+            {
+                string json = string.Format("{{\"zen\":{0},\"arrangeSeq\":{1},\"lockSeq\":{2},\"lockAll\":{3}}}",
+                    zen ? "true" : "false", arrangeSeq, lockSeq, lockAll ? "true" : "false");
+                AtomicWrite(DesktopModePath, json);
+            }
+            catch { }
+        }
+
+        private static void SetZenMode(string arg)
+        {
+            bool zen, lockAll; int arrangeSeq, lockSeq;
+            ReadDesktopMode(out zen, out arrangeSeq, out lockSeq, out lockAll);
+            arg = (arg ?? "toggle").ToLowerInvariant();
+            if (arg == "on" || arg == "true" || arg == "1") zen = true;
+            else if (arg == "off" || arg == "false" || arg == "0") zen = false;
+            else zen = !zen;
+            WriteDesktopMode(zen, arrangeSeq, lockSeq, lockAll);
+            Log("zen-mode: " + (zen ? "on" : "off"));
+            NotifyIsland(zen
+                ? "纯净赏画 · 已隐藏桌面组件，直点壁纸互动（右键灵动岛恢复）"
+                : "纯净赏画 · 已恢复全部桌面组件");
+        }
+
+        private static void ArrangeAllWidgets()
+        {
+            bool zen, lockAll; int arrangeSeq, lockSeq;
+            ReadDesktopMode(out zen, out arrangeSeq, out lockSeq, out lockAll);
+            arrangeSeq++;
+            WriteDesktopMode(false, arrangeSeq, lockSeq, lockAll);
+            Log("arrange-all: seq=" + arrangeSeq);
+            NotifyIsland("桌面排布 · 已对齐全部小组件位置");
+        }
+
+        private static void SetLockAll(bool locked)
+        {
+            bool zen, lockAll; int arrangeSeq, lockSeq;
+            ReadDesktopMode(out zen, out arrangeSeq, out lockSeq, out lockAll);
+            lockSeq++;
+            lockAll = locked;
+            WriteDesktopMode(zen, arrangeSeq, lockSeq, lockAll);
+            Log("lock-all: " + locked + " seq=" + lockSeq);
+            NotifyIsland(locked ? "桌面位置 · 已锁定全部小组件" : "桌面位置 · 已解锁全部小组件");
+        }
+
+        private static void StartFocusSession(int minutes, string task)
+        {
+            minutes = Math.Max(1, Math.Min(180, minutes));
+            string label = minutes <= 10 ? "小憩" : (minutes >= 40 ? "深度专注" : "专注");
+            string cleanTask = (task ?? "").Trim();
+            try
+            {
+                string json = string.Format("{{\"minutes\":{0},\"label\":\"{1}\",\"task\":\"{2}\"}}",
+                    minutes, EscapeJson(label), EscapeJson(cleanTask));
+                AtomicWrite(FocusRequestPath, json);
+            }
+            catch { }
+            if (!IsRunning("GlassFocus"))
+            {
+                StartTarget("focus", false);
+            }
+            Log("focus-start: " + minutes + "m task=" + cleanTask);
+        }
+
         private static void OpenFolia()
         {
             IntPtr found = IntPtr.Zero;
@@ -793,6 +900,38 @@ namespace GlassDesktop
                     break;
                 case "--clip":
                     OpenClipPopup();
+                    break;
+                case "--focus":
+                    {
+                        int mins = 25;
+                        string taskText = "";
+                        if (args.Length > 1)
+                        {
+                            int parsed;
+                            if (int.TryParse(args[1], out parsed))
+                            {
+                                mins = parsed;
+                                if (args.Length > 2) taskText = string.Join(" ", args, 2, args.Length - 2);
+                            }
+                            else
+                            {
+                                taskText = string.Join(" ", args, 1, args.Length - 1);
+                            }
+                        }
+                        StartFocusSession(mins, taskText);
+                    }
+                    break;
+                case "--zen":
+                    SetZenMode(args.Length > 1 ? args[1] : "toggle");
+                    break;
+                case "--arrange":
+                    ArrangeAllWidgets();
+                    break;
+                case "--lock-all":
+                    SetLockAll(true);
+                    break;
+                case "--unlock-all":
+                    SetLockAll(false);
                     break;
                 case "--stop-all":
                     KillByNames("GlassClock", "DynamicIsland", "GlassPulse", "GlassNotes", "GlassStats", "GlassFocus", "GlassClip", "GlassHost", "GlassDesk", "Lively", "Lively.Watchdog");

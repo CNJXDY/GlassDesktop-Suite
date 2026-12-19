@@ -1,5 +1,22 @@
 # Changelog
 
+## [v3.2.0] - 2026-12-19 — Zero-Polling Cross-Widget Coordination Bus, Zen Wallpaper Mode & One-Click Arrange
+### Added
+- **Zero-Polling Shared State Bus (`desktop-mode.json`, `focus-state.json`, `focus-request.json`)**:
+  - Event-driven `FileSystemWatcher` + atomic `File.Replace` updates coordinate all 7 widgets instantaneously with 0% idle polling overhead.
+- **Zen Wallpaper Mode (`纯净赏画模式`) & Global Layout Controls (`GlassLauncher --zen / --arrange / --lock-all / --unlock-all`)**:
+  - New `桌面协调与模式 ▸` submenu on `DynamicIsland`: fade out `GlassClock`, `GlassPulse`, `GlassNotes`, `GlassStats`, and `GlassFocus` with OS-level click-through (`WS_EX_TRANSPARENT`) so clicks reach the live Guofeng wallpaper directly (Kongming lanterns, meteors, petals, ripples).
+  - One-click **Arrange All** resets every running widget back to symmetrical non-overlapping golden-ratio positions; **Lock/Unlock All** propagates cleanly across all widgets via sequence counter (`lockSeq`) without clobbering later individual edits.
+- **Task-Linked Pomodoro (`GlassFocus` ⇄ `GlassNotes` ⇄ `DynamicIsland`)**:
+  - `GlassFocus` v3.2 uses a drift-free wall-clock timer (`_endUtc`), binds pending `notes.json` items from its context menu or via `GlassNotes` hover `▶` button, highlights active focused items in `GlassNotes` with warm-gold `▸`, streams a live warm-gold countdown capsule straight into `DynamicIsland` when no media is playing, and displays a clickable `✓ 标记墨笺「...」已完成` completion link.
+- **`GlassClip` → `GlassNotes` Bridge**:
+  - Click `箋` on any clipboard history entry in `GlassClip` to atomically save it as a new pending task in `GlassNotes` with a confirmation toast in `DynamicIsland`.
+
+### Fixed
+- **`GlassNotes` v3.2**: clicking text no longer prematurely flips Done before a double-click inline edit (`○`/`✓` bullet toggles done, double-click text edits cleanly).
+- **`GlassClip` v3.2**: unified `UpdateSelectionHighlight()` keeps keyboard arrow keys and mouse hover highlights 100% synchronized.
+- Unified assembly versions across all 8 widget binaries to `3.2.0.0`.
+
 ## [v3.1.0] - 2026-12-17 — GlassClip Clipboard Hub, Zero-Jitter Stats Anchor, Tool Auto-Start Memory & Foreground Process-Group RAM Protection
 ### Added
 - **`GlassClip` v3.1 (无边框墨匣剪贴板 · 全局热键 `Alt+Shift+V`)**:

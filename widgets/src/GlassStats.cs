@@ -13,11 +13,12 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 [assembly: System.Reflection.AssemblyTitle("GlassStats")]
 [assembly: System.Reflection.AssemblyProduct("GlassDesktop Suite")]
-[assembly: System.Reflection.AssemblyVersion("3.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.2.0.0")]
 
 namespace GlassDesktop
 {
@@ -25,6 +26,7 @@ namespace GlassDesktop
     {
         private static readonly string BaseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
         private static readonly string LayoutPath = Path.Combine(BaseDir, "stats-layout.json");
+        private static readonly string DesktopModePath = Path.Combine(BaseDir, "desktop-mode.json");
         private static readonly string LauncherExe = Path.Combine(BaseDir, "GlassLauncher.exe");
 
         [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr h, int n);
@@ -130,6 +132,10 @@ namespace GlassDesktop
         private static MenuItem _miLock, _miModeDetailed, _miModeCompact, _miModeNet;
 
         private static bool _locked = false;
+        private static bool _zenMode = false;
+        private static int _lastArrangeSeq = -1;
+        private static int _lastLockSeq = -1;
+        private static FileSystemWatcher _watcher;
         private static double _scale = 1.0;
         private static string _mode = "detailed"; // detailed | compact | netonly
         private static double _rightAnchor = -1;
@@ -384,6 +390,65 @@ namespace GlassDesktop
             if (_miModeNet      != null) _miModeNet.Header      = (_mode == "netonly"  ? "● " : "   ") + "纯网速模式（仅上下行实时速率）";
         }
 
+        private static void ApplyZen(bool zen)
+        {
+            _zenMode = zen;
+            if (_window == null) return;
+            _window.IsHitTestVisible = !zen;
+            try
+            {
+                var h = new WindowInteropHelper(_window).Handle;
+                if (h != IntPtr.Zero)
+                {
+                    int ex = GetWindowLong(h, -20);
+                    SetWindowLong(h, -20, zen ? (ex | 0x20) : (ex & ~0x20));
+                }
+            }
+            catch { }
+            _window.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(_window.Opacity, zen ? 0.0 : 1.0, new Duration(TimeSpan.FromMilliseconds(220))));
+        }
+
+        private static void SyncDesktopMode(bool initOnly)
+        {
+            try
+            {
+                if (!File.Exists(DesktopModePath)) return;
+                string raw = "";
+                for (int i = 0; i < 4; i++)
+                {
+                    try
+                    {
+                        using (var fs = new FileStream(DesktopModePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                        using (var sr = new StreamReader(fs, Encoding.UTF8))
+                            raw = sr.ReadToEnd();
+                        break;
+                    }
+                    catch { Thread.Sleep(35); }
+                }
+                if (string.IsNullOrEmpty(raw)) return;
+                var mZen = Regex.Match(raw, "\"zen\"\\s*:\\s*(true|false)", RegexOptions.IgnoreCase);
+                bool zen = mZen.Success && string.Equals(mZen.Groups[1].Value, "true", StringComparison.OrdinalIgnoreCase);
+                var mArr = Regex.Match(raw, "\"arrangeSeq\"\\s*:\\s*([0-9]+)");
+                int arrSeq = 0; if (mArr.Success) int.TryParse(mArr.Groups[1].Value, out arrSeq);
+                var mLs = Regex.Match(raw, "\"lockSeq\"\\s*:\\s*([0-9]+)");
+                int lockSeq = 0; if (mLs.Success) int.TryParse(mLs.Groups[1].Value, out lockSeq);
+                var mLa = Regex.Match(raw, "\"lockAll\"\\s*:\\s*(true|false)", RegexOptions.IgnoreCase);
+                bool lockAll = mLa.Success && string.Equals(mLa.Groups[1].Value, "true", StringComparison.OrdinalIgnoreCase);
+
+                if (initOnly)
+                {
+                    _lastArrangeSeq = arrSeq;
+                    _lastLockSeq = lockSeq;
+                    if (zen) ApplyZen(true);
+                    return;
+                }
+                if (zen != _zenMode) ApplyZen(zen);
+                if (arrSeq != _lastArrangeSeq) { _lastArrangeSeq = arrSeq; ResetPosition(); SaveLayout(); }
+                if (lockSeq != _lastLockSeq) { _lastLockSeq = lockSeq; _locked = lockAll; ApplyModeAndUi(); SaveLayout(); }
+            }
+            catch { }
+        }
+
         private static void ResetPosition()
         {
             double waW = SystemParameters.WorkArea.Width;
@@ -588,6 +653,23 @@ namespace GlassDesktop
                     };
                     timer.Start();
 
+                    try
+                    {
+                        _watcher = new FileSystemWatcher(BaseDir, "desktop-mode.json")
+                        {
+                            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.CreationTime | NotifyFilters.FileName,
+                            EnableRaisingEvents = true
+                        };
+                        FileSystemEventHandler onDm = (s, e) =>
+                        {
+                            try { _window.Dispatcher.BeginInvoke(new Action(() => SyncDesktopMode(false))); } catch { }
+                        };
+                        _watcher.Changed += onDm;
+                        _watcher.Created += onDm;
+                        _watcher.Renamed += (s, e) => onDm(s, e);
+                    }
+                    catch { }
+
                     _window.SourceInitialized += (s, e) =>
                     {
                         try
@@ -605,8 +687,10 @@ namespace GlassDesktop
                             _rightAnchor = Math.Round(_window.Left + _window.ActualWidth, 1);
                             SaveLayout();
                         }
+                        SyncDesktopMode(true);
                         TrimWorkingSet(true);
                     };
+                    _window.Closed += (s, e) => { try { if (_watcher != null) _watcher.Dispose(); } catch { } };
 
                     app.Run(_window);
                 }

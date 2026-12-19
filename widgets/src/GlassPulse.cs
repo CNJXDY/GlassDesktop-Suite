@@ -18,8 +18,8 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 [assembly: System.Reflection.AssemblyTitle("GlassPulse")]
-[assembly: System.Reflection.AssemblyProduct("GlassDesktop macOS Suite")]
-[assembly: System.Reflection.AssemblyVersion("2.8.0.0")]
+[assembly: System.Reflection.AssemblyProduct("GlassDesktop Suite")]
+[assembly: System.Reflection.AssemblyVersion("3.2.0.0")]
 
 namespace GlassDesktop
 {
@@ -28,6 +28,7 @@ namespace GlassDesktop
         private static readonly string BaseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
         private static readonly string LayoutPath = Path.Combine(BaseDir, "pulse-layout.json");
         private static readonly string VisibilityPath = Path.Combine(BaseDir, "widget-visibility.json");
+        private static readonly string DesktopModePath = Path.Combine(BaseDir, "desktop-mode.json");
         private static readonly string LogPath = Path.Combine(BaseDir, "FoliaPulse.log");
         private static readonly string LauncherExe = Path.Combine(BaseDir, "GlassLauncher.exe");
 
@@ -71,6 +72,9 @@ namespace GlassDesktop
         private static string _lastTitle = "";
         private static DateTime _lastVisWriteUtc = DateTime.MinValue;
         private static bool _cachedGuardHidden = false;
+        private static bool _zenMode = false;
+        private static int _lastArrangeSeq = -1;
+        private static int _lastLockSeq = -1;
         private static readonly Random _rng = new Random();
         private static DispatcherTimer _vizTimer, _pollTimer;
         private static FileSystemWatcher _watcher;
@@ -345,11 +349,76 @@ namespace GlassDesktop
             return _cachedGuardHidden;
         }
 
+        private static void SyncDesktopMode(bool initOnly)
+        {
+            try
+            {
+                if (!File.Exists(DesktopModePath)) return;
+                string raw = "";
+                for (int i = 0; i < 4; i++)
+                {
+                    try
+                    {
+                        using (var fs = new FileStream(DesktopModePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                        using (var sr = new StreamReader(fs, Encoding.UTF8))
+                            raw = sr.ReadToEnd();
+                        break;
+                    }
+                    catch { Thread.Sleep(35); }
+                }
+                if (string.IsNullOrEmpty(raw)) return;
+                bool zen = ParseBool(raw, "zen", false);
+                int arrSeq = (int)ParseNum(raw, "arrangeSeq", 0);
+                int lockSeq = (int)ParseNum(raw, "lockSeq", 0);
+                bool lockAll = ParseBool(raw, "lockAll", false);
+
+                if (initOnly)
+                {
+                    _lastArrangeSeq = arrSeq;
+                    _lastLockSeq = lockSeq;
+                    _zenMode = zen;
+                    return;
+                }
+                if (zen != _zenMode)
+                {
+                    _zenMode = zen;
+                    UpdatePulse();
+                }
+                if (arrSeq != _lastArrangeSeq)
+                {
+                    _lastArrangeSeq = arrSeq;
+                    double sw = SystemParameters.PrimaryScreenWidth;
+                    double sh = SystemParameters.PrimaryScreenHeight;
+                    _window.Left = Math.Floor((sw - _window.Width) / 2.0);
+                    _window.Top = Math.Floor(sh - 248);
+                    SaveLayout();
+                }
+                if (lockSeq != _lastLockSeq)
+                {
+                    _lastLockSeq = lockSeq;
+                    _locked = lockAll;
+                    UpdateMenuHeaders();
+                    SaveLayout();
+                }
+            }
+            catch { }
+        }
+
         private static void SetPulseVisibility(bool wantVisible)
         {
             if (_currentlyShown == wantVisible) return;
             _currentlyShown = wantVisible;
             _window.IsHitTestVisible = wantVisible;
+            try
+            {
+                var h = new WindowInteropHelper(_window).Handle;
+                if (h != IntPtr.Zero)
+                {
+                    int ex = GetWindowLong(h, -20);
+                    SetWindowLong(h, -20, wantVisible ? (ex & ~0x20) : (ex | 0x20));
+                }
+            }
+            catch { }
             var anim = new DoubleAnimation(_window.Opacity, wantVisible ? 1.0 : 0.0, new Duration(TimeSpan.FromMilliseconds(240)))
             {
                 EasingFunction = Ease(!wantVisible)
@@ -411,7 +480,7 @@ namespace GlassDesktop
             bool guardHidden = IsGuardHidden();
 
             bool shouldShow;
-            if (guardHidden) shouldShow = false;
+            if (guardHidden || _zenMode) shouldShow = false;
             else if (!_autoHideIdle) shouldShow = true;
             else if (snap.HasSession || menuOpen) shouldShow = true;
             else shouldShow = IsDesktopForeground() && IsCursorOverPulse();
@@ -841,21 +910,32 @@ namespace GlassDesktop
                 _pollTimer.Tick += (s, e) => { try { UpdatePulse(); } catch { } };
                 _pollTimer.Start();
 
-                // Event-driven FileSystemWatcher for widget-visibility.json (zero disk polling!)
+                // Event-driven FileSystemWatcher for widget-visibility.json & desktop-mode.json (zero disk polling!)
                 ReloadGuardHidden();
+                SyncDesktopMode(true);
                 try
                 {
-                    _watcher = new FileSystemWatcher(BaseDir, "widget-visibility.json")
+                    _watcher = new FileSystemWatcher(BaseDir)
                     {
                         NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.CreationTime | NotifyFilters.FileName,
+                        IncludeSubdirectories = false,
                         EnableRaisingEvents = true
                     };
-                    FileSystemEventHandler onVis = (s, e) =>
+                    FileSystemEventHandler onFs = (s, e) =>
                     {
-                        try { _window.Dispatcher.BeginInvoke(new Action(() => { ReloadGuardHidden(); UpdatePulse(); })); } catch { }
+                        string fn = e.Name ?? "";
+                        try
+                        {
+                            if (string.Equals(fn, "widget-visibility.json", StringComparison.OrdinalIgnoreCase))
+                                _window.Dispatcher.BeginInvoke(new Action(() => { ReloadGuardHidden(); UpdatePulse(); }));
+                            else if (string.Equals(fn, "desktop-mode.json", StringComparison.OrdinalIgnoreCase))
+                                _window.Dispatcher.BeginInvoke(new Action(() => SyncDesktopMode(false)));
+                        }
+                        catch { }
                     };
-                    _watcher.Changed += onVis;
-                    _watcher.Created += onVis;
+                    _watcher.Changed += onFs;
+                    _watcher.Created += onFs;
+                    _watcher.Renamed += (s, e) => onFs(s, e);
                 }
                 catch { }
 
@@ -876,7 +956,7 @@ namespace GlassDesktop
                     var d = VisualTreeHelper.GetDpi(_window);
                     _dpiX = d.DpiScaleX > 0 ? d.DpiScaleX : 1.0;
                     _dpiY = d.DpiScaleY > 0 ? d.DpiScaleY : 1.0;
-                    WriteLog("native GlassPulse v2.8 zero-border started at " + _window.Left + "," + _window.Top + " autoHide=" + _autoHideIdle);
+                    WriteLog("native GlassPulse v3.2 zero-border started at " + _window.Left + "," + _window.Top + " autoHide=" + _autoHideIdle);
                     UpdatePulse();
                     var initTrim = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
                     initTrim.Tick += (ts, te) => { initTrim.Stop(); TrimIfIdle(true); };

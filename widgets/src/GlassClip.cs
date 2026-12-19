@@ -16,7 +16,7 @@ using System.Windows.Threading;
 
 [assembly: System.Reflection.AssemblyTitle("GlassClip")]
 [assembly: System.Reflection.AssemblyProduct("GlassDesktop Suite")]
-[assembly: System.Reflection.AssemblyVersion("3.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.2.0.0")]
 
 namespace GlassDesktop
 {
@@ -24,6 +24,7 @@ namespace GlassDesktop
     {
         private static readonly string BaseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
         private static readonly string ClipsPath = Path.Combine(BaseDir, "clips.json");
+        private static readonly string NotesPath = Path.Combine(BaseDir, "notes.json");
         private static readonly string IslandMsgPath = Path.Combine(BaseDir, "island-message.txt");
         private const int MaxHistory = 40;
         private const int HotkeyId = 0x4743;
@@ -261,6 +262,76 @@ namespace GlassDesktop
             return s.Length > 72 ? s.Substring(0, 72) + "…" : s;
         }
 
+        private static void SaveToNotes(string text)
+        {
+            string oneLine = Regex.Replace((text ?? "").Trim(), "\\s+", " ");
+            if (string.IsNullOrEmpty(oneLine)) return;
+            if (oneLine.Length > 120) oneLine = oneLine.Substring(0, 120) + "…";
+            try
+            {
+                var notes = new List<KeyValuePair<string, bool>>();
+                if (File.Exists(NotesPath))
+                {
+                    string raw = "";
+                    for (int i = 0; i < 4; i++)
+                    {
+                        try
+                        {
+                            using (var fs = new FileStream(NotesPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                            using (var sr = new StreamReader(fs, Encoding.UTF8))
+                                raw = sr.ReadToEnd();
+                            break;
+                        }
+                        catch { Thread.Sleep(40); }
+                    }
+                    foreach (Match m in Regex.Matches(raw, "\\{\\s*\"text\"\\s*:\\s*\"((?:\\\\.|[^\"])*)\"\\s*,\\s*\"done\"\\s*:\\s*(true|false)\\s*\\}", RegexOptions.IgnoreCase))
+                    {
+                        string t = UnescapeJson(m.Groups[1].Value).Trim();
+                        bool d = string.Equals(m.Groups[2].Value, "true", StringComparison.OrdinalIgnoreCase);
+                        if (!string.IsNullOrEmpty(t)) notes.Add(new KeyValuePair<string, bool>(t, d));
+                    }
+                }
+                notes.Add(new KeyValuePair<string, bool>(oneLine, false));
+                var sb = new StringBuilder();
+                sb.AppendLine("[");
+                for (int i = 0; i < notes.Count; i++)
+                {
+                    sb.AppendFormat("  {{\"text\":\"{0}\",\"done\":{1}}}{2}\r\n",
+                        EscapeJson(notes[i].Key), notes[i].Value ? "true" : "false", i < notes.Count - 1 ? "," : "");
+                }
+                sb.AppendLine("]");
+                string tmp = NotesPath + ".tmp";
+                File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));
+                if (File.Exists(NotesPath)) File.Replace(tmp, NotesPath, null);
+                else File.Move(tmp, NotesPath);
+
+                string shortMsg = oneLine.Length > 24 ? oneLine.Substring(0, 24) + "…" : oneLine;
+                File.WriteAllText(IslandMsgPath, "墨匣 → 墨笺 · 已存入待办「" + shortMsg + "」", new UTF8Encoding(false));
+            }
+            catch { }
+        }
+
+        private static void UpdateSelectionHighlight()
+        {
+            for (int i = 0; i < _listPanel.Children.Count; i++)
+            {
+                var card = _listPanel.Children[i] as Border;
+                if (card == null) continue;
+                bool sel = (i == _selectedIdx);
+                card.Background = sel ? BrushSelBg : BrushRowBg;
+                var row = card.Child as Grid;
+                if (row != null && row.Children.Count > 1)
+                {
+                    var sp = row.Children[1] as StackPanel;
+                    if (sp != null && sp.Children.Count > 0)
+                    {
+                        var title = sp.Children[0] as TextBlock;
+                        if (title != null) title.Foreground = sel ? BrushGold : BrushPearl;
+                    }
+                }
+            }
+        }
+
         private static void RenderList()
         {
             string q = (_searchBox.Text ?? "").Trim();
@@ -334,6 +405,22 @@ namespace GlassDesktop
                 row.Children.Add(textSp);
 
                 var acts = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
+                var noteBtn = new TextBlock
+                {
+                    Text = "箋",
+                    FontSize = 11.5,
+                    Foreground = BrushMuted,
+                    Margin = new Thickness(0, 0, 8, 0),
+                    ToolTip = "存入墨笺待办"
+                };
+                noteBtn.MouseEnter += (s, e) => noteBtn.Foreground = BrushGold;
+                noteBtn.MouseLeave += (s, e) => noteBtn.Foreground = BrushMuted;
+                noteBtn.MouseLeftButtonUp += (s, e) =>
+                {
+                    SaveToNotes(entry.Text);
+                    _window.Hide();
+                    e.Handled = true;
+                };
                 var pinBtn = new TextBlock
                 {
                     Text = entry.Pinned ? "★" : "☆",
@@ -363,14 +450,14 @@ namespace GlassDesktop
                     RenderList();
                     e.Handled = true;
                 };
+                acts.Children.Add(noteBtn);
                 acts.Children.Add(pinBtn);
                 acts.Children.Add(delBtn);
                 Grid.SetColumn(acts, 2);
                 row.Children.Add(acts);
 
                 card.Child = row;
-                card.MouseEnter += (s, e) => { _selectedIdx = idx; card.Background = BrushSelBg; };
-                card.MouseLeave += (s, e) => { card.Background = (_selectedIdx == idx) ? BrushSelBg : BrushRowBg; };
+                card.MouseEnter += (s, e) => { _selectedIdx = idx; UpdateSelectionHighlight(); };
                 card.MouseLeftButtonUp += (s, e) =>
                 {
                     PasteEntry(entry);

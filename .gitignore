@@ -19,6 +19,9 @@ notes.json
 notes-layout.json
 stats-layout.json
 focus-layout.json
+focus-state.json
+focus-request.json
+desktop-mode.json
 clips.json
 tools-config.json
 widget-visibility.json
