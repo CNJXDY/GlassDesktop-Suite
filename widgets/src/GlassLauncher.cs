@@ -12,7 +12,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("GlassLauncher")]
 [assembly: AssemblyProduct("GlassDesktop Suite")]
-[assembly: AssemblyVersion("3.2.0.0")]
+[assembly: AssemblyVersion("3.3.0.0")]
 
 namespace GlassDesktop
 {
@@ -141,6 +141,14 @@ namespace GlassDesktop
         {
             try
             {
+                if (File.Exists(LogPath) && new FileInfo(LogPath).Length > 32768)
+                {
+                    var lines = File.ReadAllLines(LogPath, Encoding.UTF8);
+                    int keep = Math.Min(120, lines.Length);
+                    var tail = new string[keep];
+                    Array.Copy(lines, lines.Length - keep, tail, 0, keep);
+                    File.WriteAllLines(LogPath, tail, new UTF8Encoding(false));
+                }
                 File.AppendAllText(LogPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + msg + Environment.NewLine, Encoding.UTF8);
             }
             catch { }

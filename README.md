@@ -37,7 +37,7 @@ GlassDesktop-Suite/
 │   ├── guofeng-weather/        # 烟雨青山：实时天气/昼夜/节气/月相/孔明灯/流星/湖面涟漪
 │   ├── cyber-monolith/         # 赛博黑曜石方尖碑：双色全息环 + 镜面黑海 + 3 套配色
 │   └── obsidian-singularity/   # 星际黑洞视界：相对论吸积盘光线弯曲 + 鼠标视差
-├── widgets/                    # 原生 x64 无边框 WPF 桌面工具套件 (v3.2，7 大组件 + 启动器 · 零轮询联动总线)
+├── widgets/                    # 原生 x64 无边框 WPF 桌面工具套件 (v3.3，7 大组件 + 启动器 · 零轮询联动总线)
 │   └── src/
 │       ├── GlassClock.cs       # 无边框时钟：农历、国风雅句（双击换句）、Ctrl+滚轮缩放、磁吸居中、直选壁纸与天色
 │       ├── GlassPulse.cs       # 无边框声媒中枢：Core Audio COM 主音量/静音、Folia+SMTC 双通道、频谱平滑回落
@@ -45,7 +45,7 @@ GlassDesktop-Suite/
 │       ├── GlassNotes.cs       # 无边框墨笺便签：双向同步番茄钟任务高亮、悬停 ▶ 发起专注、双击编辑、原子持久化
 │       ├── GlassStats.cs       # 无边框硬件与网速浮标：右边缘像素锁定防抖、网速 + CPU/RAM + 原生 NVML GPU 监控
 │       ├── GlassFocus.cs       # 无边框专注番茄钟：绑定墨笺待办、结束后一键回写完成、实时同步灵动岛倒计时
-│       ├── GlassClip.cs        # 无边框墨匣剪贴板：Alt+Shift+V、40 条历史+置顶、一键「箋」转存墨笺待办、隐私避让
+│       ├── GlassClip.cs        # 无边框墨匣剪贴板：Alt+Shift+V、60 条原子持久化+备份、Tab 切置顶、Ctrl+Enter 仅复制、一键「箋」
 │       ├── GlassLauncher.cs    # Explorer Broker 拉起器 + --focus/--zen/--arrange/--lock-all 协调中枢
 │       └── MediaHub.cs         # 原生 Core Audio COM + WinRT SMTC 媒体聚合引擎
 ├── tools/
@@ -121,7 +121,7 @@ Windows 10/11 自带 `.NET Framework 4.8` 编译器 `csc.exe`，直接在仓库�
 | 墨笺便签 **点圆点** / **双击文字** / **悬停 `▶`** | 标记完成 / 行内编辑 / **一键绑定 25 分钟番茄钟专注**（当前任务高亮 `▸`） |
 | 硬件网速浮标 **点击 RAM** / **点击 CPU·GPU** / **右键** | 一键 `SmartRamGuard` 温和整理内存 / 任务管理器 / 切换详显·两行·纯网速模式 |
 | 专注番茄钟 **点时间** / **右键选任务** / **结束后点提示** | 开始或暂停 / 绑定墨笺待办 / **一键回写墨笺已完成**（倒计时同步灵动岛） |
-| 墨匣剪贴板 **`Alt + Shift + V`** / **`1-9`** / **点 `箋`** | 光标处瞬呼历史与置顶 / 自动回填粘贴 / **一键将剪贴内容存入墨笺待办** |
+| 墨匣剪贴板 **`Alt + Shift + V`** / **`Tab`** / **`Ctrl+Enter`** / **点 `箋`** | 光标处瞬呼历史 / 切置顶筛选 / 仅复制不粘贴 / 一键存入墨笺待办 |
 | 全局 **`Alt + Space`**（配合 Everything） | 毫秒级呼出全盘搜索，`Esc` 隐回托盘 |
 | PowerShell 输入 `ram` / `wp-rain` / `wp-snow` / `wp-auto` | 终端一键整理内存或实时切换国风壁纸天气 |
 

@@ -16,7 +16,7 @@ using System.Windows.Threading;
 
 [assembly: System.Reflection.AssemblyTitle("GlassClip")]
 [assembly: System.Reflection.AssemblyProduct("GlassDesktop Suite")]
-[assembly: System.Reflection.AssemblyVersion("3.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.3.0.0")]
 
 namespace GlassDesktop
 {
@@ -24,9 +24,10 @@ namespace GlassDesktop
     {
         private static readonly string BaseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
         private static readonly string ClipsPath = Path.Combine(BaseDir, "clips.json");
+        private static readonly string ClipsBakPath = Path.Combine(BaseDir, "clips.json.bak");
         private static readonly string NotesPath = Path.Combine(BaseDir, "notes.json");
         private static readonly string IslandMsgPath = Path.Combine(BaseDir, "island-message.txt");
-        private const int MaxHistory = 40;
+        private const int MaxHistory = 60;
         private const int HotkeyId = 0x4743;
         private const uint MOD_ALT = 0x0001;
         private const uint MOD_SHIFT = 0x0004;
@@ -63,8 +64,9 @@ namespace GlassDesktop
 
         private static Window _window;
         private static TextBox _searchBox;
-        private static TextBlock _searchHint, _countLabel;
+        private static TextBlock _searchHint, _countLabel, _btnFilter, _btnClearSearch;
         private static StackPanel _listPanel;
+        private static bool _pinnedOnly = false;
         private static readonly List<ClipEntry> _clips = new List<ClipEntry>();
         private static readonly List<ClipEntry> _visibleClips = new List<ClipEntry>();
         private static int _selectedIdx = 0;
@@ -114,6 +116,7 @@ namespace GlassDesktop
           <TextBlock x:Name=""CountLabel"" Text="" · 0"" FontSize=""11.5"" Foreground=""#E0FFD68A"" Margin=""4,1,0,0"" VerticalAlignment=""Center""/>
         </StackPanel>
         <StackPanel Grid.Column=""2"" Orientation=""Horizontal"" VerticalAlignment=""Center"">
+          <TextBlock x:Name=""BtnFilter"" Text=""全部"" FontSize=""11"" Foreground=""#E0FFD68A"" Cursor=""Hand"" Margin=""0,0,10,0"" ToolTip=""点击或按 Tab 切换：全部 / 仅置顶""/>
           <TextBlock x:Name=""BtnClear"" Text=""清空未置顶"" FontSize=""11"" Foreground=""#B0C8D8D4"" Cursor=""Hand"" Margin=""0,0,10,0""/>
           <TextBlock x:Name=""BtnClose"" Text=""Esc"" FontSize=""11"" Foreground=""#88C8D8D4"" Cursor=""Hand""/>
         </StackPanel>
@@ -121,9 +124,14 @@ namespace GlassDesktop
 
       <Border Background=""#16FFFFFF"" CornerRadius=""8"" Padding=""8,5,8,5"" Margin=""0,0,0,8"">
         <Grid>
-          <TextBlock x:Name=""SearchHint"" Text=""输入关键词筛选，↑↓ / Enter 粘贴，Alt+Shift+V 随时呼出"" FontSize=""11.5"" Foreground=""#88C4D4D0"" IsHitTestVisible=""False"" VerticalAlignment=""Center""/>
-          <TextBox x:Name=""SearchBox"" Background=""Transparent"" BorderThickness=""0"" Foreground=""#FFF4F9F8"" CaretBrush=""#FFFFD68A""
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width=""*""/>
+            <ColumnDefinition Width=""Auto""/>
+          </Grid.ColumnDefinitions>
+          <TextBlock Grid.Column=""0"" x:Name=""SearchHint"" Text=""搜索 · Enter 粘贴 · Ctrl+Enter 仅复制 · Tab 切置顶"" FontSize=""11"" Foreground=""#88C4D4D0"" IsHitTestVisible=""False"" VerticalAlignment=""Center""/>
+          <TextBox Grid.Column=""0"" x:Name=""SearchBox"" Background=""Transparent"" BorderThickness=""0"" Foreground=""#FFF4F9F8"" CaretBrush=""#FFFFD68A""
                    SelectionBrush=""#66FFD68A"" FontSize=""12.5"" Padding=""0"" VerticalContentAlignment=""Center""/>
+          <TextBlock Grid.Column=""1"" x:Name=""BtnClearSearch"" Text=""×"" FontSize=""13"" Foreground=""#98C8D8D4"" Cursor=""Hand"" Margin=""6,0,0,0"" Visibility=""Collapsed"" VerticalAlignment=""Center"" ToolTip=""清除关键词""/>
         </Grid>
       </Border>
 
@@ -180,22 +188,33 @@ namespace GlassDesktop
             try { return Regex.Unescape(s); } catch { return s; }
         }
 
+        private static int ParseClipsFromFile(string path)
+        {
+            if (!File.Exists(path)) return 0;
+            string raw = File.ReadAllText(path, Encoding.UTF8);
+            int count = 0;
+            foreach (Match m in Regex.Matches(raw, "\\{\\s*\"text\"\\s*:\\s*\"((?:\\\\.|[^\"])*)\"\\s*,\\s*\"pinned\"\\s*:\\s*(true|false)\\s*,\\s*\"time\"\\s*:\\s*\"([^\"]*)\"\\s*\\}", RegexOptions.IgnoreCase))
+            {
+                string t = UnescapeJson(m.Groups[1].Value);
+                bool p = string.Equals(m.Groups[2].Value, "true", StringComparison.OrdinalIgnoreCase);
+                string tm = m.Groups[3].Value;
+                if (!string.IsNullOrWhiteSpace(t)) { _clips.Add(new ClipEntry { Text = t, Pinned = p, Time = tm }); count++; }
+            }
+            return count;
+        }
+
         private static void LoadClips()
         {
             _clips.Clear();
             try
             {
-                if (!File.Exists(ClipsPath)) return;
-                string raw = File.ReadAllText(ClipsPath, Encoding.UTF8);
-                foreach (Match m in Regex.Matches(raw, "\\{\\s*\"text\"\\s*:\\s*\"((?:\\\\.|[^\"])*)\"\\s*,\\s*\"pinned\"\\s*:\\s*(true|false)\\s*,\\s*\"time\"\\s*:\\s*\"([^\"]*)\"\\s*\\}", RegexOptions.IgnoreCase))
-                {
-                    string t = UnescapeJson(m.Groups[1].Value);
-                    bool p = string.Equals(m.Groups[2].Value, "true", StringComparison.OrdinalIgnoreCase);
-                    string tm = m.Groups[3].Value;
-                    if (!string.IsNullOrWhiteSpace(t)) _clips.Add(new ClipEntry { Text = t, Pinned = p, Time = tm });
-                }
+                if (ParseClipsFromFile(ClipsPath) == 0 && File.Exists(ClipsBakPath))
+                    ParseClipsFromFile(ClipsBakPath);
             }
-            catch { }
+            catch
+            {
+                try { _clips.Clear(); ParseClipsFromFile(ClipsBakPath); } catch { }
+            }
         }
 
         private static void SaveClips()
@@ -213,7 +232,10 @@ namespace GlassDesktop
                         i < _clips.Count - 1 ? "," : "");
                 }
                 sb.AppendLine("]");
-                File.WriteAllText(ClipsPath, sb.ToString(), new UTF8Encoding(false));
+                string tmp = ClipsPath + ".tmp";
+                File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));
+                if (File.Exists(ClipsPath)) File.Replace(tmp, ClipsPath, ClipsBakPath);
+                else File.Move(tmp, ClipsPath);
             }
             catch { }
         }
@@ -337,17 +359,27 @@ namespace GlassDesktop
             string q = (_searchBox.Text ?? "").Trim();
             _visibleClips.Clear();
             foreach (var c in _clips) if (c.Pinned && (string.IsNullOrEmpty(q) || c.Text.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)) _visibleClips.Add(c);
-            foreach (var c in _clips) if (!c.Pinned && (string.IsNullOrEmpty(q) || c.Text.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)) _visibleClips.Add(c);
+            if (!_pinnedOnly)
+                foreach (var c in _clips) if (!c.Pinned && (string.IsNullOrEmpty(q) || c.Text.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)) _visibleClips.Add(c);
 
+            int pinnedCount = 0;
+            foreach (var c in _clips) if (c.Pinned) pinnedCount++;
             if (_selectedIdx >= _visibleClips.Count) _selectedIdx = Math.Max(0, _visibleClips.Count - 1);
-            _countLabel.Text = string.Format(" · {0} 条", _clips.Count);
+            _countLabel.Text = _pinnedOnly
+                ? string.Format(" · ★ {0} 条", pinnedCount)
+                : string.Format(" · {0}/{1}", _clips.Count, MaxHistory);
+            if (_btnFilter != null)
+            {
+                _btnFilter.Text = _pinnedOnly ? "★ 置顶" : "全部";
+                _btnFilter.Foreground = _pinnedOnly ? BrushGold : BrushMuted;
+            }
             _listPanel.Children.Clear();
 
             if (_visibleClips.Count == 0)
             {
                 _listPanel.Children.Add(new TextBlock
                 {
-                    Text = string.IsNullOrEmpty(q) ? "剪贴板历史为空，复制任意文本即可自动收录" : "未找到匹配的剪贴内容",
+                    Text = _pinnedOnly ? "暂无置顶片段，点击条目右侧 ☆ 可固定常用内容" : (string.IsNullOrEmpty(q) ? "剪贴板历史为空，复制任意文本即可自动收录" : "未找到匹配的剪贴内容"),
                     Foreground = BrushMuted,
                     FontSize = 12,
                     Margin = new Thickness(4, 14, 4, 14),
@@ -362,13 +394,15 @@ namespace GlassDesktop
                 ClipEntry entry = _visibleClips[idx];
                 bool sel = (idx == _selectedIdx);
 
+                string tip = entry.Text.Length > 600 ? entry.Text.Substring(0, 600) + "\n…（共 " + entry.Text.Length + " 字）" : entry.Text;
                 var card = new Border
                 {
                     Background = sel ? BrushSelBg : BrushRowBg,
                     CornerRadius = new CornerRadius(7),
                     Padding = new Thickness(8, 6, 8, 6),
                     Margin = new Thickness(0, 1, 0, 1),
-                    Cursor = Cursors.Hand
+                    Cursor = Cursors.Hand,
+                    ToolTip = tip
                 };
                 var row = new Grid();
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -467,7 +501,9 @@ namespace GlassDesktop
             }
         }
 
-        private static void PasteEntry(ClipEntry entry)
+        private static void PasteEntry(ClipEntry entry) { PasteEntry(entry, true); }
+
+        private static void PasteEntry(ClipEntry entry, bool sendPaste)
         {
             if (entry == null) return;
             _window.Hide();
@@ -475,7 +511,7 @@ namespace GlassDesktop
             {
                 _suppressNextClip = true;
                 Clipboard.SetText(entry.Text);
-                // Move non-pinned entry to top for recency
+                // Move entry to top for recency
                 if (_clips.Remove(entry))
                 {
                     entry.Time = DateTime.Now.ToString("HH:mm");
@@ -484,6 +520,13 @@ namespace GlassDesktop
                 }
             }
             catch { _suppressNextClip = false; }
+
+            if (!sendPaste)
+            {
+                try { File.WriteAllText(IslandMsgPath, "墨匣剪贴板 · 已复制到剪贴板（" + entry.Text.Length + " 字）", new UTF8Encoding(false)); } catch { }
+                TrimWorkingSet(false);
+                return;
+            }
 
             IntPtr target = _prevFgHwnd;
             var t = new Thread(() =>
@@ -580,6 +623,8 @@ namespace GlassDesktop
                 _searchBox = (TextBox)_window.FindName("SearchBox");
                 _searchHint = (TextBlock)_window.FindName("SearchHint");
                 _countLabel = (TextBlock)_window.FindName("CountLabel");
+                _btnFilter = (TextBlock)_window.FindName("BtnFilter");
+                _btnClearSearch = (TextBlock)_window.FindName("BtnClearSearch");
                 _listPanel = (StackPanel)_window.FindName("ListPanel");
                 var btnClear = (TextBlock)_window.FindName("BtnClear");
                 var btnClose = (TextBlock)_window.FindName("BtnClose");
@@ -588,20 +633,41 @@ namespace GlassDesktop
 
                 _searchBox.TextChanged += (s, e) =>
                 {
-                    _searchHint.Visibility = string.IsNullOrEmpty(_searchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+                    bool empty = string.IsNullOrEmpty(_searchBox.Text);
+                    _searchHint.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+                    _btnClearSearch.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
                     _selectedIdx = 0;
                     RenderList();
+                };
+                _btnFilter.MouseLeftButtonUp += (s, e) =>
+                {
+                    _pinnedOnly = !_pinnedOnly;
+                    _selectedIdx = 0;
+                    RenderList();
+                    e.Handled = true;
+                };
+                _btnClearSearch.MouseLeftButtonUp += (s, e) =>
+                {
+                    _searchBox.Text = "";
+                    _searchBox.Focus();
+                    e.Handled = true;
                 };
                 _window.PreviewKeyDown += (s, e) =>
                 {
                     if (e.Key == Key.Escape) { _window.Hide(); e.Handled = true; }
-                    else if (e.Key == Key.Down && _visibleClips.Count > 0) { _selectedIdx = (_selectedIdx + 1) % _visibleClips.Count; RenderList(); e.Handled = true; }
-                    else if (e.Key == Key.Up && _visibleClips.Count > 0) { _selectedIdx = (_selectedIdx - 1 + _visibleClips.Count) % _visibleClips.Count; RenderList(); e.Handled = true; }
-                    else if (e.Key == Key.Enter && _selectedIdx >= 0 && _selectedIdx < _visibleClips.Count) { PasteEntry(_visibleClips[_selectedIdx]); e.Handled = true; }
+                    else if (e.Key == Key.Tab) { _pinnedOnly = !_pinnedOnly; _selectedIdx = 0; RenderList(); e.Handled = true; }
+                    else if (e.Key == Key.Down && _visibleClips.Count > 0) { _selectedIdx = (_selectedIdx + 1) % _visibleClips.Count; UpdateSelectionHighlight(); e.Handled = true; }
+                    else if (e.Key == Key.Up && _visibleClips.Count > 0) { _selectedIdx = (_selectedIdx - 1 + _visibleClips.Count) % _visibleClips.Count; UpdateSelectionHighlight(); e.Handled = true; }
+                    else if (e.Key == Key.Enter && _selectedIdx >= 0 && _selectedIdx < _visibleClips.Count)
+                    {
+                        bool copyOnly = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+                        PasteEntry(_visibleClips[_selectedIdx], !copyOnly);
+                        e.Handled = true;
+                    }
                     else if (string.IsNullOrEmpty(_searchBox.Text) && e.Key >= Key.D1 && e.Key <= Key.D9)
                     {
                         int n = (int)(e.Key - Key.D1);
-                        if (n < _visibleClips.Count) { PasteEntry(_visibleClips[n]); e.Handled = true; }
+                        if (n < _visibleClips.Count) { PasteEntry(_visibleClips[n], true); e.Handled = true; }
                     }
                 };
                 btnClear.MouseLeftButtonUp += (s, e) =>

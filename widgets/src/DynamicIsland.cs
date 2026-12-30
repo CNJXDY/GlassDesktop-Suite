@@ -25,7 +25,7 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("DynamicIsland")]
 [assembly: System.Reflection.AssemblyProduct("GlassDesktop Suite")]
-[assembly: System.Reflection.AssemblyVersion("3.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.3.0.0")]
 
 namespace GlassDesktop
 {
@@ -478,7 +478,7 @@ namespace GlassDesktop
               <Button x:Name=""BtnFolia"" Content=""播放器"" Style=""{StaticResource HubButton}""/>
               <Button x:Name=""BtnPin"" Content=""固定"" Style=""{StaticResource HubButton}""/>
             </StackPanel>
-            <TextBlock Text=""NATIVE X64 · v2.8 · ZERO-BORDER"" FontSize=""8"" Foreground=""#98BDD0"" HorizontalAlignment=""Right"" VerticalAlignment=""Center""/>
+            <TextBlock Text=""NATIVE X64 · v3.3 · ZERO-BORDER"" FontSize=""8"" Foreground=""#98BDD0"" HorizontalAlignment=""Right"" VerticalAlignment=""Center""/>
           </Grid>
         </Grid>
       </Grid>
@@ -528,7 +528,18 @@ namespace GlassDesktop
 
         private static void WriteLog(string msg)
         {
-            try { File.AppendAllText(LogPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + msg + Environment.NewLine, Encoding.UTF8); }
+            try
+            {
+                if (File.Exists(LogPath) && new FileInfo(LogPath).Length > 32768)
+                {
+                    var lines = File.ReadAllLines(LogPath, Encoding.UTF8);
+                    int keep = Math.Min(120, lines.Length);
+                    var tail = new string[keep];
+                    Array.Copy(lines, lines.Length - keep, tail, 0, keep);
+                    File.WriteAllLines(LogPath, tail, new UTF8Encoding(false));
+                }
+                File.AppendAllText(LogPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + msg + Environment.NewLine, Encoding.UTF8);
+            }
             catch { }
         }
 
@@ -1307,7 +1318,7 @@ namespace GlassDesktop
                     case "collapse": _pinned = false; UpdatePinUi(); CollapseIsland(); break;
                     case "pin": _pinned = true; UpdatePinUi(); ShowIsland(); break;
                     case "unpin": _pinned = false; UpdatePinUi(); CollapseIsland(); break;
-                    case "toast": ShowToast("桌面中枢", "灵动岛 v2.1 消息弹窗测试正常"); break;
+                    case "toast": ShowToast("桌面中枢", "灵动岛 v3.3 消息弹窗测试正常"); break;
                 }
                 WriteLog("command: " + cmd);
             }
@@ -2157,7 +2168,7 @@ namespace GlassDesktop
                 };
 
                 UpdatePinUi();
-                WriteLog("native DynamicIsland v2.8 zero-border start");
+                WriteLog("native DynamicIsland v3.3 zero-border start");
                 ShowTaskbarWindow();
                 EnforceDesktopClean();
                 HideWindowByTitlePart("Folia Taskbar Lyrics Drawer");

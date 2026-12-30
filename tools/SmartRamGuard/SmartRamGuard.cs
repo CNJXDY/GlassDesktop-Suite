@@ -9,7 +9,7 @@ using System.Threading;
 
 [assembly: AssemblyTitle("SmartRamGuard")]
 [assembly: AssemblyProduct("SmartRamGuard 16GB Gentle Memory Trimmer")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 namespace SmartRamGuard
 {
@@ -18,6 +18,7 @@ namespace SmartRamGuard
         private static readonly string AppDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
         private static readonly string LogPath = Path.Combine(AppDir, "SmartRamGuard.log");
         private static readonly string IslandMsgPath = ResolveIslandMsgPath();
+        private const double Tier1ThresholdMb = 5120.0; // Skip unnecessary auto widget page-outs when Free RAM >= 5.0 GB
         private const double Tier2ThresholdMb = 3072.0; // Trigger gentle background trim when Free RAM < 3.0 GB
 
         private static string ResolveIslandMsgPath()
@@ -186,14 +187,24 @@ namespace SmartRamGuard
                 else if (string.Equals(a, "--notify", StringComparison.OrdinalIgnoreCase)) notify = true;
             }
 
-            // Skip Tier 2 entirely if a fullscreen game like Valorant is running
-            bool gameRunning = Process.GetProcessesByName("VALORANT-Win64-Shipping").Length > 0;
+            // Skip Tier 2 entirely if a fullscreen game or Android emulator is running
+            bool gameRunning =
+                Process.GetProcessesByName("VALORANT-Win64-Shipping").Length > 0 ||
+                Process.GetProcessesByName("dnplayer").Length > 0 ||
+                Process.GetProcessesByName("Ld9BoxHeadless").Length > 0;
             double freeBeforeMb = GetAvailPhysMb();
             int fgPid = GetForegroundPid();
             string fgProcName = GetProcessNameById(fgPid);
 
-            var targets = new List<string>(Tier1Targets);
+            bool runTier1 = force || freeBeforeMb < Tier1ThresholdMb;
             bool runTier2 = !gameRunning && (force || freeBeforeMb < Tier2ThresholdMb);
+            if (!runTier1 && !runTier2)
+            {
+                return 0;
+            }
+
+            var targets = new List<string>();
+            if (runTier1) targets.AddRange(Tier1Targets);
             if (runTier2) targets.AddRange(Tier2Targets);
 
             long beforeWs = 0, afterWs = 0;

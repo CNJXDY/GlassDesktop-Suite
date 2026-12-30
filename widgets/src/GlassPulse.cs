@@ -19,7 +19,7 @@ using System.Windows.Threading;
 
 [assembly: System.Reflection.AssemblyTitle("GlassPulse")]
 [assembly: System.Reflection.AssemblyProduct("GlassDesktop Suite")]
-[assembly: System.Reflection.AssemblyVersion("3.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("3.3.0.0")]
 
 namespace GlassDesktop
 {
@@ -225,7 +225,18 @@ namespace GlassDesktop
 
         private static void WriteLog(string msg)
         {
-            try { File.AppendAllText(LogPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + msg + Environment.NewLine, Encoding.UTF8); }
+            try
+            {
+                if (File.Exists(LogPath) && new FileInfo(LogPath).Length > 32768)
+                {
+                    var lines = File.ReadAllLines(LogPath, Encoding.UTF8);
+                    int keep = Math.Min(120, lines.Length);
+                    var tail = new string[keep];
+                    Array.Copy(lines, lines.Length - keep, tail, 0, keep);
+                    File.WriteAllLines(LogPath, tail, new UTF8Encoding(false));
+                }
+                File.AppendAllText(LogPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + msg + Environment.NewLine, Encoding.UTF8);
+            }
             catch { }
         }
 
@@ -956,7 +967,7 @@ namespace GlassDesktop
                     var d = VisualTreeHelper.GetDpi(_window);
                     _dpiX = d.DpiScaleX > 0 ? d.DpiScaleX : 1.0;
                     _dpiY = d.DpiScaleY > 0 ? d.DpiScaleY : 1.0;
-                    WriteLog("native GlassPulse v3.2 zero-border started at " + _window.Left + "," + _window.Top + " autoHide=" + _autoHideIdle);
+                    WriteLog("native GlassPulse v3.3 zero-border started at " + _window.Left + "," + _window.Top + " autoHide=" + _autoHideIdle);
                     UpdatePulse();
                     var initTrim = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
                     initTrim.Tick += (ts, te) => { initTrim.Stop(); TrimIfIdle(true); };

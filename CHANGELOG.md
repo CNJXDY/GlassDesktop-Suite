@@ -1,5 +1,21 @@
 # Changelog
 
+## [v3.3.0] - 2026-12-30 — Hardened GlassClip v3.3, Telemetry-Tuned SmartRamGuard v1.2 & Auto Log Rotation
+### Added
+- **`GlassClip` v3.3 (informed by 11 days of daily use)**:
+  - Atomic `File.Replace` persistence with automatic 1-generation `clips.json.bak` backup & recovery in `LoadClips()`.
+  - Increased history capacity from `40` → **`60`** entries.
+  - Added clickable / `Tab`-cycled **`全部 / ★ 置顶`** filter pill, search clear **`×`** button, full-text hover **`ToolTip`** preview (up to 600 chars), and **`Ctrl+Enter`** copy-without-paste mode (with `DynamicIsland` toast feedback).
+- **Automatic 32 KB Log Rotation**:
+  - `DynamicIsland` (`Island.log`), `GlassLauncher` (`StartupCheck.log`), and `GlassPulse` (`FoliaPulse.log`) now auto-trim logs exceeding 32 KB down to the newest 120 lines.
+
+### Improved
+- **`SmartRamGuard` v1.2 (11-day telemetry tuned)**:
+  - Added Android emulator processes (`dnplayer`, `Ld9BoxHeadless`) to the game-safe exclusion list alongside `VALORANT-Win64-Shipping`.
+  - Automatic Tier 1 trimming now skips idle widget page-outs when `FreeRAM >= 5.0 GB` (zero unnecessary wake-up stutter when RAM is abundant; `--force` still always trims both tiers).
+- **`DynamicIsland` v3.3**: updated legacy footer/startup/toast version strings (`v2.8`/`v2.1` → `v3.3`).
+- **`GlassClip` v3.3**: arrow-key navigation now calls `UpdateSelectionHighlight()` instead of rebuilding the whole visual tree per keypress.
+
 ## [v3.2.0] - 2026-12-19 — Zero-Polling Cross-Widget Coordination Bus, Zen Wallpaper Mode & One-Click Arrange
 ### Added
 - **Zero-Polling Shared State Bus (`desktop-mode.json`, `focus-state.json`, `focus-request.json`)**:

@@ -6,7 +6,7 @@
     .\scripts\package_release.ps1 -Version "2.9.0"
 #>
 param(
-    [string]$Version = '3.2.0'
+    [string]$Version = '3.3.0'
 )
 
 $ErrorActionPreference = 'Stop'
